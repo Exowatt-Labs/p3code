@@ -3,19 +3,15 @@ import { describe, expect, it } from "vite-plus/test";
 import { marksThreadMachine } from "./exowattSidebarMachine";
 
 describe("marksThreadMachine", () => {
-  it("marks threads from another machine after the environment catalog is ready", () => {
-    expect(marksThreadMachine("env-devbox", "env-mac", true)).toBe(true);
+  it("marks environments that are not the client's host after the catalog is ready", () => {
+    expect(marksThreadMachine(false, true)).toBe(true);
   });
 
-  it("leaves this machine's threads unmarked", () => {
-    expect(marksThreadMachine("env-mac", "env-mac", true)).toBe(false);
-  });
-
-  it("marks threads when the ready catalog has no primary environment", () => {
-    expect(marksThreadMachine("env-devbox", null, true)).toBe(true);
+  it("leaves the client's host unmarked even without a primary connection", () => {
+    expect(marksThreadMachine(true, true)).toBe(false);
   });
 
   it("marks nothing before the environment catalog is ready", () => {
-    expect(marksThreadMachine("env-devbox", null, false)).toBe(false);
+    expect(marksThreadMachine(false, false)).toBe(false);
   });
 });

@@ -6,7 +6,7 @@ import { makeExowattSidebarThread as makeThread } from "./exowattSidebarTestFixt
 import type { ExowattSidebarOrigin } from "./exowattSidebarProvenance";
 
 describe("ExowattSidebarChildList", () => {
-  it("links a flattened grandchild to its actual parent, without a chip on the direct child", async () => {
+  it("marks remote child rows and links a flattened grandchild to its actual parent", async () => {
     const root = makeThread({ id: "root" });
     const middle = makeThread({ id: "middle" });
     const grandchild = makeThread({ id: "grandchild" });
@@ -29,6 +29,7 @@ describe("ExowattSidebarChildList", () => {
             activeChildKey: null,
             onToggle: vi.fn(),
           }}
+          remoteMachine={{ kind: "linux", label: "Devbox" }}
           onOpenChild={onOpenChild}
         />
       </div>,
@@ -36,6 +37,10 @@ describe("ExowattSidebarChildList", () => {
 
     const rows = screen.container.querySelectorAll('[data-testid="exowatt-sidebar-subagent-row"]');
     expect(rows).toHaveLength(2);
+    expect(rows[0]!.getAttribute("aria-label")).toContain("On Devbox");
+    expect(
+      rows[0]!.querySelector('[data-testid="exowatt-sidebar-subagent-machine"]'),
+    ).not.toBeNull();
     expect(rows[0]!.querySelectorAll("a")).toHaveLength(0);
     const link = rows[1]!.querySelector("a")!;
     expect(link.getAttribute("aria-label")).toBe("Open origin thread: middle");

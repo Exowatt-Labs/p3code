@@ -107,7 +107,7 @@ import {
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { clientHostEnvironmentAtom } from "../../state/clientHostEnvironment";
 import { environmentCatalogReadyAtom } from "../../state/primaryEnvironment";
 import { marksThreadMachine } from "../exowatt/exowattSidebarMachine";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
@@ -1042,22 +1042,20 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       </span>
     ) : null;
 
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const isClientHostEnvironment = useAtomValue(clientHostEnvironmentAtom(thread.environmentId));
   const environmentCatalogReady = useAtomValue(environmentCatalogReadyAtom);
   const remoteMachineLabel = props.environmentLabel ?? "another machine";
-  const marksRemoteMachine = marksThreadMachine(
-    thread.environmentId,
-    primaryEnvironmentId,
-    environmentCatalogReady,
-  );
+  const remoteMachine = marksThreadMachine(isClientHostEnvironment, environmentCatalogReady)
+    ? { kind: props.environmentMachine, label: remoteMachineLabel }
+    : null;
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: topStatus?.label ?? null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
-  const accessibleLabel = marksRemoteMachine
-    ? `${accessibility.label}, On ${remoteMachineLabel}`
+  const accessibleLabel = remoteMachine
+    ? `${accessibility.label}, On ${remoteMachine.label}`
     : accessibility.label;
 
   const title = isRenaming ? (
@@ -1182,9 +1180,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
 
   // exowatt: a thread on another machine (e.g. a devbox) carries that machine's own
   // muted glyph on its first line; threads on this machine carry nothing.
-  const remoteMachineIndicator = marksRemoteMachine ? (
+  const remoteMachineIndicator = remoteMachine ? (
     <EnvironmentMachineIcon
-      kind={props.environmentMachine}
+      kind={remoteMachine.kind}
       aria-hidden
       data-testid="sidebar-row-remote-machine"
       className="size-3.5 shrink-0 text-muted-foreground/65"
@@ -1210,7 +1208,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         </>
       ) : showsScratchMachine ? (
         <>
-          {marksRemoteMachine ? null : (
+          {remoteMachine ? null : (
             <EnvironmentMachineIcon
               aria-hidden
               kind={props.environmentMachine}
@@ -1448,7 +1446,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         </Tooltip>
         {/* exowatt: expanded subagents ride inside the parent's row. */}
         {props.exowattNesting && !sortable?.isDragging ? (
-          <ExowattSidebarChildList nesting={props.exowattNesting} onOpenChild={onThreadActivate} />
+          <ExowattSidebarChildList
+            nesting={props.exowattNesting}
+            remoteMachine={remoteMachine}
+            onOpenChild={onThreadActivate}
+          />
         ) : null}
       </li>
     );
@@ -1661,7 +1663,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       </Tooltip>
       {/* exowatt: expanded subagents ride inside the parent's row. */}
       {props.exowattNesting && !sortable?.isDragging ? (
-        <ExowattSidebarChildList nesting={props.exowattNesting} onOpenChild={onThreadActivate} />
+        <ExowattSidebarChildList
+          nesting={props.exowattNesting}
+          remoteMachine={remoteMachine}
+          onOpenChild={onThreadActivate}
+        />
       ) : null}
     </li>
   );
@@ -1702,22 +1708,20 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
 }) {
   const thread =
     useThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ?? props.thread;
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const isClientHostEnvironment = useAtomValue(clientHostEnvironmentAtom(thread.environmentId));
   const environmentCatalogReady = useAtomValue(environmentCatalogReadyAtom);
   const remoteMachineLabel = props.environmentLabel ?? "another machine";
-  const marksRemoteMachine = marksThreadMachine(
-    thread.environmentId,
-    primaryEnvironmentId,
-    environmentCatalogReady,
-  );
+  const remoteMachine = marksThreadMachine(isClientHostEnvironment, environmentCatalogReady)
+    ? { kind: props.environmentMachine, label: remoteMachineLabel }
+    : null;
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
   });
-  const accessibleLabel = marksRemoteMachine
-    ? `${accessibility.label}, On ${remoteMachineLabel}`
+  const accessibleLabel = remoteMachine
+    ? `${accessibility.label}, On ${remoteMachine.label}`
     : accessibility.label;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   // Results only drag out as chat context; the row keeps its own listbox attributes.
@@ -1856,9 +1860,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                   settled={props.isSettled}
                 />
               </span>
-              {marksRemoteMachine ? (
+              {remoteMachine ? (
                 <EnvironmentMachineIcon
-                  kind={props.environmentMachine}
+                  kind={remoteMachine.kind}
                   aria-hidden
                   data-testid="sidebar-search-result-remote-machine"
                   className="size-3.5 shrink-0 text-muted-foreground/65"

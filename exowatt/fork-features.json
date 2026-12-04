@@ -124,11 +124,15 @@
             "<ExowattSidebarChildChip",
             "<ExowattSidebarChildList",
             "origin={props.exowattOrigin}",
-            "marksThreadMachine(\n    thread.environmentId,\n    primaryEnvironmentId,\n    environmentCatalogReady,\n  )",
+            "marksThreadMachine(isClientHostEnvironment, environmentCatalogReady)",
             "data-testid=\"sidebar-row-remote-machine\"",
             "{remoteMachineIndicator}",
             "data-testid=\"sidebar-search-result-remote-machine\""
           ]
+        },
+        {
+          "file": "apps/web/src/components/exowatt/ExowattSidebarChildThreads.tsx",
+          "contains": ["data-testid=\"exowatt-sidebar-subagent-machine\""]
         }
       ]
     },

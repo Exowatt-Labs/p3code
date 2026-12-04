@@ -1,16 +1,10 @@
 /**
- * exowatt: whether a sidebar row marks its thread's machine. Only threads on a
- * machine other than the one this client runs against (e.g. a linked devbox)
- * carry the muted machine glyph; wait until the environment catalog is ready
- * before treating an absent primary as intentional.
+ * exowatt: only threads outside the client host carry the muted machine glyph.
+ * Wait for the environment catalog before classifying rows as remote.
  */
 export function marksThreadMachine(
-  threadEnvironmentId: string,
-  primaryEnvironmentId: string | null,
+  isClientHostEnvironment: boolean,
   environmentCatalogReady: boolean,
 ): boolean {
-  return (
-    environmentCatalogReady &&
-    (primaryEnvironmentId === null || threadEnvironmentId !== primaryEnvironmentId)
-  );
+  return environmentCatalogReady && !isClientHostEnvironment;
 }
