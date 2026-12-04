@@ -4,6 +4,11 @@ import { Atom } from "effect/reactivity";
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
+export const environmentCatalogReadyAtom = Atom.map(
+  environmentCatalog.catalogValueAtom,
+  (catalog) => catalog.isReady,
+).pipe(Atom.withLabel("web-environment-catalog-ready"));
+
 export const primaryEnvironmentIdAtom = Atom.make((get) => {
   for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
     if (entry.target._tag === "PrimaryConnectionTarget") {

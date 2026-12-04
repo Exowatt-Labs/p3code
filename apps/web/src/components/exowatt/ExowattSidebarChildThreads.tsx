@@ -1,5 +1,5 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts";
 import { ChevronRightIcon } from "lucide-react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -8,6 +8,7 @@ import type {
 } from "react";
 
 import { cn } from "~/lib/utils";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import { resolveSidebarThreadStatus } from "../Sidebar.logic";
@@ -113,6 +114,7 @@ function childTimeLabel(thread: SidebarThreadSummary): string {
 /** The expanded children under a parent row, one level deep. */
 export function ExowattSidebarChildList(props: {
   readonly nesting: ExowattSidebarRowNesting;
+  readonly remoteMachine: { readonly kind: EnvironmentMachineKind; readonly label: string } | null;
   readonly onOpenChild: (threadRef: ScopedThreadRef) => void;
 }) {
   const { onOpenChild } = props;
@@ -131,12 +133,13 @@ export function ExowattSidebarChildList(props: {
         const isActive = key === activeChildKey;
         const delegated = child.source.creationSource === "mcp";
         const kindLabel = delegated ? "Delegated task" : "Subagent";
+        const remoteMachineLabel = props.remoteMachine ? `, On ${props.remoteMachine.label}` : "";
         return (
           <li key={key} className="list-none">
             <div
               role="button"
               tabIndex={0}
-              aria-label={`${kindLabel}: ${child.title}${status ? `, ${status.label}` : ""}`}
+              aria-label={`${kindLabel}: ${child.title}${status ? `, ${status.label}` : ""}${remoteMachineLabel}`}
               aria-current={isActive ? "page" : undefined}
               data-testid="exowatt-sidebar-subagent-row"
               onPointerDown={stopRowEvent}
@@ -165,6 +168,14 @@ export function ExowattSidebarChildList(props: {
                 status={childIconStatus(child)}
                 className="text-icon-muted"
               />
+              {props.remoteMachine ? (
+                <EnvironmentMachineIcon
+                  kind={props.remoteMachine.kind}
+                  aria-hidden
+                  data-testid="exowatt-sidebar-subagent-machine"
+                  className="size-3.5 shrink-0 text-muted-foreground/65"
+                />
+              ) : null}
               <span className="min-w-0 flex-1 truncate">{splitLeadingEmoji(child.title).rest}</span>
               <ExowattSidebarRelationshipChip
                 origin={props.nesting.originByKey.get(key)}

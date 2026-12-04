@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      "Threads running on another machine, like your devbox, show that machine's small icon at the end of their first line in the sidebar, so you can tell them from this machine's threads at a glance. Threads on this machine show nothing extra.",
+    ],
   },
   {
     version: "0.1.10-exowatt.2248",

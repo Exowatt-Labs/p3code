@@ -55,6 +55,22 @@ it("recognizes the desktop host service and direct browser loopback, excluding r
       wsBaseUrl: "ws://localhost/ws",
     });
   expect(isClientHostEnvironment(SERVICE, "service", null, true)).toBe(true);
+  expect(
+    isClientHostEnvironment(
+      SERVICE,
+      "service",
+      new PrimaryConnectionTarget({
+        environmentId: SERVICE,
+        label: "Background service",
+        httpBaseUrl: "https://service.example",
+        wsBaseUrl: "wss://service.example/ws",
+      }),
+      true,
+    ),
+  ).toBe(true);
+  expect(isClientHostEnvironment(PRIMARY, null, target("https://devbox.example"), false)).toBe(
+    false,
+  );
   expect(isClientHostEnvironment(REMOTE, "service", target("https://remote.example"), false)).toBe(
     false,
   );
