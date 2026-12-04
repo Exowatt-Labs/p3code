@@ -107,6 +107,8 @@ import {
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { marksThreadMachine } from "../exowatt/exowattSidebarMachine";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -1166,6 +1168,20 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     )
   ) : null;
 
+  // exowatt: a thread on another machine (e.g. a devbox) carries that machine's own
+  // muted glyph on its first line; threads on this machine carry nothing.
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const remoteMachineLabel = props.environmentLabel ?? "another machine";
+  const remoteMachineIndicator = marksThreadMachine(thread.environmentId, primaryEnvironmentId) ? (
+    <EnvironmentMachineIcon
+      kind={props.environmentMachine}
+      role="img"
+      aria-label={`On ${remoteMachineLabel}`}
+      data-testid="sidebar-row-remote-machine"
+      className="size-3.5 shrink-0 text-muted-foreground/65"
+    />
+  ) : null;
+
   const diff = latestRunDiff(thread);
   // Only the trailing icons would remain, so the row moves them to the title line instead.
   const metaLineEmpty =
@@ -1281,6 +1297,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ) : null}
               {/* exowatt: pin, subagent chevron and time sit together at the end of the first line. */}
               <span className="ml-auto flex h-5 shrink-0 items-center gap-1">
+                {remoteMachineIndicator}
                 {pinIndicator}
                 {childChip}
                 {sortable?.isDragging ? (

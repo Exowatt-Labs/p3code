@@ -115,7 +115,7 @@
     },
     {
       "id": "sidebar-thread-rows",
-      "title": "Sidebar thread rows: thread icon lead, subagent children, origin in the tooltip",
+      "title": "Sidebar thread rows: thread icon lead, subagent children, origin in the tooltip, muted machine glyph on threads from another machine",
       "anchors": [
         {
           "file": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
@@ -123,7 +123,9 @@
             "<ExowattThreadIcon",
             "<ExowattSidebarChildChip",
             "<ExowattSidebarChildList",
-            "origin={props.exowattOrigin}"
+            "origin={props.exowattOrigin}",
+            "marksThreadMachine(thread.environmentId, primaryEnvironmentId)",
+            "data-testid=\"sidebar-row-remote-machine\""
           ]
         }
       ]
