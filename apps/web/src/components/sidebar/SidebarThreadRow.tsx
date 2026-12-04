@@ -108,7 +108,7 @@ import {
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
-import { environmentCatalog } from "../../connection/catalog";
+import { environmentCatalogReadyAtom } from "../../state/primaryEnvironment";
 import { marksThreadMachine } from "../exowatt/exowattSidebarMachine";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
@@ -1043,7 +1043,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ) : null;
 
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const environmentCatalogReady = useAtomValue(environmentCatalog.catalogValueAtom).isReady;
+  const environmentCatalogReady = useAtomValue(environmentCatalogReadyAtom);
   const remoteMachineLabel = props.environmentLabel ?? "another machine";
   const marksRemoteMachine = marksThreadMachine(
     thread.environmentId,
@@ -1210,11 +1210,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         </>
       ) : showsScratchMachine ? (
         <>
-          <EnvironmentMachineIcon
-            aria-hidden
-            kind={props.environmentMachine}
-            className="size-3.5 shrink-0"
-          />
+          {marksRemoteMachine ? null : (
+            <EnvironmentMachineIcon
+              aria-hidden
+              kind={props.environmentMachine}
+              className="size-3.5 shrink-0"
+            />
+          )}
           <span className="min-w-0 flex-1 truncate">{props.scratchMachineLabel}</span>
         </>
       ) : (
