@@ -1,4 +1,4 @@
-import { useAtomMount } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
@@ -108,6 +108,7 @@ import {
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { environmentCatalog } from "../../connection/catalog";
 import { marksThreadMachine } from "../exowatt/exowattSidebarMachine";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
@@ -1041,12 +1042,23 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       </span>
     ) : null;
 
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const environmentCatalogReady = useAtomValue(environmentCatalog.catalogValueAtom).isReady;
+  const remoteMachineLabel = props.environmentLabel ?? "another machine";
+  const marksRemoteMachine = marksThreadMachine(
+    thread.environmentId,
+    primaryEnvironmentId,
+    environmentCatalogReady,
+  );
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: topStatus?.label ?? null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
+  const accessibleLabel = marksRemoteMachine
+    ? `${accessibility.label}, On ${remoteMachineLabel}`
+    : accessibility.label;
 
   const title = isRenaming ? (
     <ThreadRenameInput
@@ -1170,13 +1182,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
 
   // exowatt: a thread on another machine (e.g. a devbox) carries that machine's own
   // muted glyph on its first line; threads on this machine carry nothing.
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const remoteMachineLabel = props.environmentLabel ?? "another machine";
-  const remoteMachineIndicator = marksThreadMachine(thread.environmentId, primaryEnvironmentId) ? (
+  const remoteMachineIndicator = marksRemoteMachine ? (
     <EnvironmentMachineIcon
       kind={props.environmentMachine}
-      role="img"
-      aria-label={`On ${remoteMachineLabel}`}
+      aria-hidden
       data-testid="sidebar-row-remote-machine"
       className="size-3.5 shrink-0 text-muted-foreground/65"
     />
@@ -1249,7 +1258,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 tabIndex={0}
                 data-sidebar-row={threadKey}
                 data-sidebar-parent={props.navigationParent}
-                aria-label={accessibility.label}
+                aria-label={accessibleLabel}
                 aria-current={accessibility.current}
                 data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
                 aria-busy={isRegeneratingTitle || undefined}

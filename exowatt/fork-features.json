@@ -124,8 +124,9 @@
             "<ExowattSidebarChildChip",
             "<ExowattSidebarChildList",
             "origin={props.exowattOrigin}",
-            "marksThreadMachine(thread.environmentId, primaryEnvironmentId)",
-            "data-testid=\"sidebar-row-remote-machine\""
+            "marksThreadMachine(\n    thread.environmentId,\n    primaryEnvironmentId,\n    environmentCatalogReady,\n  )",
+            "data-testid=\"sidebar-row-remote-machine\"",
+            "{remoteMachineIndicator}"
           ]
         }
       ]
