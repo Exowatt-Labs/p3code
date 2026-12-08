@@ -59,6 +59,8 @@ import { ThreadHubToolkitHandlersLive } from "./toolkits/threadHub/handlers.ts";
 import { ThreadHubToolkit } from "./toolkits/threadHub/tools.ts"; // exowatt
 import { ThreadSignalsToolkitHandlersLive } from "./toolkits/threadSignals/handlers.ts"; // exowatt
 import { ThreadSignalsToolkit } from "./toolkits/threadSignals/tools.ts"; // exowatt
+import { PushToolkitHandlersLive } from "./toolkits/push/handlers.ts"; // exowatt
+import { PushToolkit } from "./toolkits/push/tools.ts"; // exowatt
 import { ThreadsToolkitHandlersLive } from "./toolkits/threads/handlers.ts";
 import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -1450,6 +1452,7 @@ export const layerExowattToolkits = Layer.mergeAll(
   toolkitRegistration(HarnessToolkit, HarnessToolkitHandlersLive),
   toolkitRegistration(SettingsToolkit, SettingsToolkitHandlersLive),
   toolkitRegistration(ClientSettingsToolkit, ClientSettingsToolkitHandlersLive),
+  toolkitRegistration(PushToolkit, PushToolkitHandlersLive),
 );
 
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>

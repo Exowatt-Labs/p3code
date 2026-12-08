@@ -164,6 +164,10 @@ import {
   WsExowattThreadHubUpsertRpc,
   WsExowattThreadHubDeleteRpc,
   WsExowattThreadIconsSubscribeRpc,
+  WsExowattPushRegisterDeviceRpc,
+  WsExowattPushUnregisterDeviceRpc,
+  WsExowattPushLevelsRpc,
+  WsExowattPushLogRpc,
   WsOrgSignInStatusRpc,
   WsOrgSignInStartRpc,
   WsOrgSignInCancelRpc,
@@ -173,6 +177,7 @@ import {
 } from "@t3tools/contracts";
 // exowatt: per-thread Font Awesome icons.
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
+import * as ExowattPush from "./exowattPush/ExowattPush.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -831,6 +836,10 @@ const ExowattWsRpcGroup = RpcGroup.make(
   WsExowattThreadHubUpsertRpc,
   WsExowattThreadHubDeleteRpc,
   WsExowattThreadIconsSubscribeRpc,
+  WsExowattPushRegisterDeviceRpc,
+  WsExowattPushUnregisterDeviceRpc,
+  WsExowattPushLevelsRpc,
+  WsExowattPushLogRpc,
   WsOrgSignInStatusRpc,
   WsOrgSignInStartRpc,
   WsOrgSignInCancelRpc,
@@ -877,6 +886,10 @@ export const WsCoreRpcGroup = WsRpcGroup.omit(
   WsExowattThreadHubUpsertRpc._tag,
   WsExowattThreadHubDeleteRpc._tag,
   WsExowattThreadIconsSubscribeRpc._tag,
+  WsExowattPushRegisterDeviceRpc._tag,
+  WsExowattPushUnregisterDeviceRpc._tag,
+  WsExowattPushLevelsRpc._tag,
+  WsExowattPushLogRpc._tag,
   WsOrgSignInStatusRpc._tag,
   WsOrgSignInStartRpc._tag,
   WsOrgSignInCancelRpc._tag,
@@ -3744,6 +3757,7 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
     const fluxbotsLink = yield* FluxbotsLink.FluxbotsLink;
     const threadHub = makeThreadHubRpcHandlers(yield* ExowattThreadHubStore.ExowattThreadHubStore);
     const threadIcons = yield* ExowattThreadIconStore.ExowattThreadIconStore;
+    const push = yield* ExowattPush.ExowattPush;
     const orgSignIn = yield* OrgSignIn.OrgSignIn;
     const harnessCliOptions = serverSettings.getSettings.pipe(
       Effect.map((settings) => ExowattHarnessConfig.harnessCliOptionsFromSettings(settings)),
@@ -3842,6 +3856,11 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
         threadHub[WS_METHODS.exowattThreadHubDelete](input),
       // exowatt: every thread's icon, as a snapshot then changes.
       [WS_METHODS.exowattThreadIconsSubscribe]: (_input) => threadIcons.subscribe(),
+      // exowatt: direct APNs pushes.
+      [WS_METHODS.exowattPushRegisterDevice]: (input) => push.registerDevice(input),
+      [WS_METHODS.exowattPushUnregisterDevice]: (input) => push.unregisterDevice(input),
+      [WS_METHODS.exowattPushLevels]: (input) => push.levels(input),
+      [WS_METHODS.exowattPushLog]: (input) => push.log(input),
       // "Sign in with <organization>".
       [WS_METHODS.orgSignInStatus]: (_input) =>
         Stream.unwrap(
@@ -3875,6 +3894,7 @@ export const layer = Layer.unwrap(
     // exowatt: one Hub store for every connection, so its change feed spans clients.
     const threadHubStore = yield* ExowattThreadHubStore.ExowattThreadHubStore;
     const threadIconStore = yield* ExowattThreadIconStore.ExowattThreadIconStore; // exowatt
+    const pushService = yield* ExowattPush.ExowattPush; // exowatt
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -3977,6 +3997,7 @@ export const layer = Layer.unwrap(
               Layer.provide(
                 Layer.succeed(ExowattThreadIconStore.ExowattThreadIconStore, threadIconStore),
               ), // exowatt
+              Layer.provide(Layer.succeed(ExowattPush.ExowattPush, pushService)), // exowatt
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
