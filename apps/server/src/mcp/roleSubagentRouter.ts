@@ -217,11 +217,6 @@ export async function resolveSystem1SubagentRoute(input: {
   }
 
   const fetchFn = input.fetchImpl ?? globalThis.fetch;
-  const controller = new AbortController();
-  const timeout = setTimeout(
-    () => controller.abort(),
-    input.timeoutMs ?? DEFAULT_SYSTEM1_TIMEOUT_MS,
-  );
   try {
     const url = `${baseUrl.replace(/\/+$/, "")}/v1/judge`;
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -229,7 +224,7 @@ export async function resolveSystem1SubagentRoute(input: {
     const response = await fetchFn(url, {
       method: "POST",
       headers,
-      signal: controller.signal,
+      signal: AbortSignal.timeout(input.timeoutMs ?? DEFAULT_SYSTEM1_TIMEOUT_MS),
       body: JSON.stringify({
         task: input.task.slice(0, 4_000),
         ...(input.title === undefined ? {} : { title: input.title.slice(0, 200) }),
@@ -255,8 +250,6 @@ export async function resolveSystem1SubagentRoute(input: {
     };
   } catch {
     return fallback();
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
