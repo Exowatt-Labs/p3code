@@ -4569,20 +4569,28 @@ describe("OrchestratorMcpService provider resolution", () => {
           ServerSettings.layerTest(),
         );
 
-        const setEnv = (value: string | undefined) =>
+        const setEnv = (value: string | undefined, urlValue?: string | undefined) =>
           Effect.sync(() => {
             const env = globalThis.process.env;
-            const prev = env.P3_ROLE_SUBAGENT_ROUTER;
+            const prev = {
+              flag: env.P3_ROLE_SUBAGENT_ROUTER,
+              url: env.P3_SYSTEM1_ROUTER_URL,
+            };
             if (value === undefined) {
               delete env.P3_ROLE_SUBAGENT_ROUTER;
             } else {
               env.P3_ROLE_SUBAGENT_ROUTER = value;
             }
+            if (urlValue === undefined) {
+              delete env.P3_SYSTEM1_ROUTER_URL;
+            } else {
+              env.P3_SYSTEM1_ROUTER_URL = urlValue;
+            }
             return prev;
           });
 
         yield* Effect.acquireUseRelease(
-          setEnv("1"),
+          setEnv("1", "off"),
           () =>
             Effect.gen(function* () {
               const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -4620,7 +4628,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               assert.equal(commands[2]!.modelSelection.model, "exowatt-1m/claude-opus-5-5");
               assert.equal(commands[3]!.modelSelection.model, "exowatt-1m/claude-opus-5-5");
             }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies)))),
-          (prev) => setEnv(prev).pipe(Effect.asVoid),
+          (prev) => setEnv(prev.flag, prev.url).pipe(Effect.asVoid),
         );
       }),
   );
