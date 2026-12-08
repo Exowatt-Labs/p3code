@@ -398,8 +398,8 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       ),
     );
     const flushed = frame("\n");
+    // A reply cut off by exit never got its LF; the stdout-close diagnosis below rejects it.
     yield* logDroppedPiRecords(flushed.dropped);
-    yield* failDroppedResponses(flushed.finished);
     for (const line of flushed.lines) {
       const trailing = parsePiRecord(line);
       if (trailing !== undefined) yield* routeRecord(trailing);

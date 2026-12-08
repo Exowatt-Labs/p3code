@@ -2359,9 +2359,9 @@ describe("PiAdapterV2", () => {
       fake.oversizeFullEntries("aA");
       const before = fake.allRequests().length;
       const resumed = yield* runtime.resumeThread({ providerThread: session });
-      const runTurn = (name: string, parent: string) =>
+      const runTurn = (name: string, parent: string, thread = resumed) =>
         Effect.gen(function* () {
-          yield* startTurn(runtime, resumed, "default", [], `prompt ${name}`);
+          yield* startTurn(runtime, thread, "default", [], `prompt ${name}`);
           yield* fake.takeRequest("prompt");
           fake.queueEntries({
             entries: [
@@ -2412,7 +2412,9 @@ describe("PiAdapterV2", () => {
 
       // The test's startTurn reuses one run ordinal; the app numbers turns in order.
       const laterC = { ...turnC, ordinal: turnB.ordinal + 1 };
-      yield* runtime.rollbackThread({
+      // The fork's leaf is the end of turn B; its full listing is over the cap too.
+      fake.oversizeFullEntries("aB");
+      const snapshot = yield* runtime.rollbackThread({
         providerThread: resumed,
         target: {
           type: "provider_turn",
@@ -2429,6 +2431,22 @@ describe("PiAdapterV2", () => {
           .map((request) => request.entryId),
         ["uC"],
       );
+      assert.deepEqual(snapshot.providerThread.nativeConversationHeadRef, {
+        driver: PI_PROVIDER,
+        nativeId: "aB",
+        strength: "strong",
+      });
+      // The next turn lists entries since the fork's leaf, not the whole history again.
+      const turnD = yield* runTurn("D", "aB", snapshot.providerThread);
+      assert.equal(
+        fake.allRequests().findLast((request) => request.type === "get_entries")?.since,
+        "aB",
+      );
+      assert.deepEqual(turnD.nativeTurnRef, {
+        driver: PI_PROVIDER,
+        nativeId: "uD",
+        strength: "strong",
+      });
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -7800,6 +7818,57 @@ describe("PiRpc early process exit", () => {
       assert.isFalse((error.detail ?? "").includes("super-secret"));
       assert.isFalse(error.message.includes("API_KEY"));
       assert.isFalse(error.message.includes("super-secret"));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("PiRpc exit during an oversized reply", () => {
+  it.effect("rejects the request with the exit diagnosis, not as too large", () =>
+    Effect.gen(function* () {
+      const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+      const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(FAKE_PID),
+            exitCode: Deferred.await(exited),
+            isRunning: Effect.succeed(true),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.fromQueue(stdout),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        ),
+      );
+      const connection = yield* makePiRpcConnection({
+        command: "pi",
+        args: ["--mode", "rpc"],
+        cwd: undefined,
+        env: {},
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      const entries = yield* connection
+        .request({ type: "get_entries" })
+        .pipe(Effect.asVoid, Effect.flip, Effect.forkScoped({ startImmediately: true }));
+      yield* Queue.offer(
+        stdout,
+        new TextEncoder().encode(
+          '{"id":"t3-0","type":"response","command":"get_entries","success":true,"data":{"entries":[{"padding":"',
+        ),
+      );
+      const chunk = new TextEncoder().encode("x".repeat(8 * 1024 * 1024));
+      for (let index = 0; index < 29; index++) yield* Queue.offer(stdout, chunk);
+      // Pi dies before the reply's LF.
+      yield* Deferred.succeed(exited, ChildProcessSpawner.ExitCode(1));
+      yield* Queue.end(stdout);
+      const error = yield* Fiber.join(entries);
+      assert.equal(
+        error._tag === "PiRpcError" ? error.detail : error._tag,
+        "pi process exited with code 1",
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
