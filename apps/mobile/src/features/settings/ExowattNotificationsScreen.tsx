@@ -1,7 +1,12 @@
 // Exowatt distro: Notifications settings for the P3 Code app. Pushes come straight from each
 // paired P3 server, leveled 1–5 on the attention scale; this screen moves the levels and shows
 // each server's push log (sent / held / suppressed and why).
-import type { EnvironmentId, ExowattPushLevelChange, ExowattPushType } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ExowattPushLevelChange,
+  ExowattPushType,
+  SetPushLevelResult,
+} from "@t3tools/contracts";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Notifications from "expo-notifications";
 import { AsyncResult } from "effect/reactivity";
@@ -10,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { AppText as Text } from "../../components/ui/AppText";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { requestExowattPushSync } from "../../connection/exowatt-push-registration";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
@@ -30,6 +36,19 @@ import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 const LEVEL_NAMES = ["", "Silent", "Glance", "Normal", "Needs you", "Urgent"];
 const levelName = (level: number) => `${level} ${LEVEL_NAMES[level] ?? ""}`.trim();
 const hour = (value: number) => `${String(value).padStart(2, "0")}:00`;
+const ACTION_NAMES = { send: "Sent", hold: "Held", suppress: "Suppressed" } as const;
+
+function limitsFooter(data: SetPushLevelResult): string {
+  const caps = data.dailyCaps.map((cap) => `${LEVEL_NAMES[cap.level]} ${cap.max}`).join(", ");
+  const quiet = data.quietHours;
+  return [
+    "1 Silent, 2 Glance (log only), 3 Normal (no sound), 4 Needs you (sound), 5 Urgent (breaks Focus).",
+    caps === "" ? null : `Daily caps: ${caps}.`,
+    `Quiet hours ${hour(quiet.start)}–${hour(quiet.end)} ${quiet.timeZone} hold 3–4; 5 still goes.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 // Re-read on every foreground: the user may have changed it in iOS Settings.
 const permissionGrantedAtom = makePermissionStatusAtom<boolean | null>({
@@ -157,7 +176,7 @@ function ServerPushSettings(props: {
     <>
       <SettingsSection
         title={`${props.label} · Levels`}
-        footer="1 Silent, 2 Glance (log only), 3 Normal (quiet), 4 Needs you (sound), 5 Urgent (breaks Focus). Quiet hours hold 3–4; 5 still goes."
+        footer={data === null ? undefined : limitsFooter(data)}
       >
         {data === null ? (
           <View className="p-4">
@@ -206,22 +225,6 @@ function ServerPushSettings(props: {
                   }
                 />
               ))}
-            <SettingsRow
-              icon="chart.bar.xaxis"
-              label="Daily caps"
-              value={
-                data.dailyCaps.length === 0
-                  ? "None"
-                  : data.dailyCaps
-                      .map((cap) => `${LEVEL_NAMES[cap.level]} ${cap.max}/day`)
-                      .join(", ")
-              }
-            />
-            <SettingsRow
-              icon="clock"
-              label="Quiet hours"
-              value={`${hour(data.quietHours.start)}–${hour(data.quietHours.end)} ${data.quietHours.timeZone}`}
-            />
           </>
         )}
       </SettingsSection>
@@ -234,19 +237,19 @@ function ServerPushSettings(props: {
           </View>
         ) : (
           log.data.entries.map((entry) => (
-            <SettingsRow
-              key={entry.id}
-              icon={
-                entry.action === "send"
-                  ? "checkmark.circle"
-                  : entry.action === "hold"
-                    ? "clock"
-                    : "slash.circle"
-              }
-              label={entry.title || (EXOWATT_PUSH_TYPE_LABELS[entry.type] ?? entry.type)}
-              valuePosition="below"
-              value={`${entry.action === "send" ? "Sent" : entry.action === "hold" ? "Held" : "Suppressed"} · ${levelName(entry.level)} · ${entry.reason} · ${new Date(entry.createdAt).toLocaleString()}`}
-            />
+            <View key={entry.id} className="bg-grouped-card">
+              <ListRowLayout
+                icon={
+                  entry.action === "send"
+                    ? "checkmark.circle"
+                    : entry.action === "hold"
+                      ? "clock"
+                      : "slash.circle"
+                }
+                label={entry.title || (EXOWATT_PUSH_TYPE_LABELS[entry.type] ?? entry.type)}
+                description={`${ACTION_NAMES[entry.action]} · ${levelName(entry.level)} · ${entry.reason} · ${new Date(entry.createdAt).toLocaleString()}`}
+              />
+            </View>
           ))
         )}
       </SettingsSection>
