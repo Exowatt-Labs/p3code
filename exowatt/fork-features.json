@@ -429,6 +429,21 @@
         }
       ],
       "pr": "#382"
+    },
+    {
+      "id": "mobile-direct-push",
+      "title": "P3 Code iPhone app registers with each P3 server for direct pushes, with push levels and push log in Notifications settings",
+      "anchors": [
+        {
+          "file": "apps/mobile/src/connection/runtime.ts",
+          "contains": ["ExowattPushRegistration.layer"]
+        },
+        {
+          "file": "apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx",
+          "contains": ["<ExowattNotificationsScreen />"]
+        }
+      ],
+      "pr": "#TBD"
     }
   ],
   "retired": [
