@@ -4611,12 +4611,46 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = NULL,
         payload_json = json_set(payload_json, '$.runId', NULL)
         WHERE thread_id = ${threadId} AND ordinal > 1 AND ordinal < 851`;
-      const inlineWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
-        rowLimit: sqlPageLimit,
-        userTurnLimit: 10,
-        deferWork: true,
-      });
+      // A group at the limit folds nothing, so its tool output is never searched for inline
+      // markers. Tool payloads hold megabytes of images; the search cost seconds.
+      const setTool = (from: number, to: number, toolName: string) => sql`
+        UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool',
+          payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', ${toolName})
+        WHERE thread_id = ${threadId} AND ordinal BETWEEN ${from} AND ${to}`;
+      yield* setTool(851, 855, "read");
+      const inlineStatements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+      const inlineWindow = yield* projectionStore
+        .getThreadSnapshotWindow(threadId, {
+          rowLimit: sqlPageLimit,
+          userTurnLimit: 10,
+          deferWork: true,
+        })
+        .pipe(
+          Effect.provideService(Statement.CurrentTransformer, (statement) => {
+            inlineStatements.push(statement.compile());
+            return Effect.succeed(statement);
+          }),
+        );
       assert.isFalse(inlineWindow.projection.visibleTurnItems.some((row) => row.item.deferredWork));
+      {
+        const inlinePath = "file:/thread-window-inline-scan?vfs=memdb";
+        using copy = new NodeSqlite.DatabaseSync(inlinePath);
+        yield* sql`VACUUM INTO ${inlinePath}`;
+        let markerScans = 0;
+        copy.function("like", { deterministic: true }, (pattern, value) => {
+          if (pattern === "%htmlRender%") markerScans += 1;
+          const source = String(pattern).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          return new RegExp(`^${source.replaceAll("%", ".*").replaceAll("_", ".")}$`, "is").test(
+            String(value),
+          )
+            ? 1
+            : 0;
+        });
+        for (const [query, params] of inlineStatements) {
+          copy.prepare(query).all(...(params as ReadonlyArray<NodeSqlite.SQLInputValue>));
+        }
+        assert.strictEqual(markerScans, 0);
+      }
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = ${sharedRunId},
         payload_json = json_set(payload_json, '$.runId', ${sharedRunId})
         WHERE thread_id = ${threadId} AND ordinal = 850`;
@@ -4630,6 +4664,17 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row.item.deferredWork?.itemCount === 151,
         ),
       );
+      // Inline output in a group over the limit still keeps its row and shrinks the group.
+      yield* setTool(851, 851, "t3-code.delegate_task");
+      const shrunkWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
+        rowLimit: sqlPageLimit,
+        userTurnLimit: 10,
+        deferWork: true,
+      });
+      assert.isFalse(shrunkWindow.projection.visibleTurnItems.some((row) => row.item.deferredWork));
+      yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'command_execution',
+        payload_json = json_set(payload_json, '$.type', 'command_execution')
+        WHERE thread_id = ${threadId} AND ordinal BETWEEN 851 AND 855`;
       yield* sql`UPDATE orchestration_v2_projection_turn_items
         SET run_id = 'run:bounded-sql-history:1',
           payload_json = json_set(payload_json, '$.runId', 'run:bounded-sql-history:1')
