@@ -24,6 +24,8 @@ export class PiRpcError extends Schema.TaggedError<PiRpcError>()("PiRpcError", {
   operation: Schema.String,
   detail: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
+  /** The last characters of a response dropped as too large; callers may read a trailing field. */
+  oversizedTail: Schema.optional(Schema.String),
 }) {
   override get message(): string {
     return `Pi RPC ${this.operation} failed${this.detail === undefined ? "" : `: ${this.detail}`}.`;
@@ -121,49 +123,58 @@ const DROPPED_RECORD_HEAD_CHARS = 256;
 const DROPPED_RESPONSE_ENVELOPE = /^\s*\{"id":"([^"\\]+)","type":"response","command":"([^"\\]+)"/;
 
 interface DroppedPiRecord {
-  readonly length: number;
   readonly head: string;
+  readonly tail: string;
 }
 
 function makeJsonlFramer() {
   let buffer = "";
-  let dropping = false;
+  // The record being dropped: its head, and a rolling tail kept until its LF arrives.
+  let dropping: { head: string; tail: string } | null = null;
   return (chunk: string) => {
     const lines: string[] = [];
-    const dropped: DroppedPiRecord[] = [];
+    // Reported when dropping starts, so the warning logs before an unterminated response times out.
+    const dropped: Array<{ readonly length: number }> = [];
+    // Reported at the record's LF, with its tail.
+    const finished: DroppedPiRecord[] = [];
     let start = 0;
     while (start < chunk.length) {
       const newline = chunk.indexOf("\n", start);
       const end = newline < 0 ? chunk.length : newline;
-      if (!dropping) {
+      if (dropping === null) {
         if (buffer.length + end - start > MAX_PI_RECORD_CHARS) {
-          dropped.push({
-            length: buffer.length + end - start,
-            head: (
-              buffer.slice(0, DROPPED_RECORD_HEAD_CHARS) +
-              chunk.slice(start, start + DROPPED_RECORD_HEAD_CHARS)
-            ).slice(0, DROPPED_RECORD_HEAD_CHARS),
-          });
+          const text = buffer + chunk.slice(start, end);
+          dropped.push({ length: text.length });
+          dropping = {
+            head: text.slice(0, DROPPED_RECORD_HEAD_CHARS),
+            tail: text.slice(-DROPPED_RECORD_HEAD_CHARS),
+          };
           buffer = "";
-          dropping = true;
         } else {
           buffer += chunk.slice(start, end);
         }
+      } else {
+        dropping.tail = (
+          dropping.tail + chunk.slice(Math.max(start, end - DROPPED_RECORD_HEAD_CHARS), end)
+        ).slice(-DROPPED_RECORD_HEAD_CHARS);
       }
       if (newline < 0) break;
-      if (!dropping && buffer.length > 0) {
+      if (dropping !== null) {
+        const { head, tail } = dropping;
+        finished.push({ head, tail: tail.endsWith("\r") ? tail.slice(0, -1) : tail });
+      } else if (buffer.length > 0) {
         lines.push(buffer.endsWith("\r") ? buffer.slice(0, -1) : buffer);
       }
       buffer = "";
-      dropping = false;
+      dropping = null;
       start = newline + 1;
     }
-    return { lines, dropped };
+    return { lines, dropped, finished };
   };
 }
 
 // Report the observed length before LF arrives; an unterminated response can time out first.
-const logDroppedPiRecords = (dropped: ReadonlyArray<DroppedPiRecord>) =>
+const logDroppedPiRecords = (dropped: ReadonlyArray<{ readonly length: number }>) =>
   Effect.forEach(
     dropped,
     ({ length: recordLength }) =>
@@ -332,7 +343,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   const failDroppedResponses = Effect.fnUntraced(function* (
     dropped: ReadonlyArray<DroppedPiRecord>,
   ) {
-    for (const { head } of dropped) {
+    for (const { head, tail } of dropped) {
       // Only the outer envelope counts: an event's nested tool output can look like a response.
       const envelope = DROPPED_RESPONSE_ENVELOPE.exec(head);
       const id = envelope?.[1];
@@ -344,6 +355,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
         new PiRpcError({
           operation: envelope?.[2] ?? "request",
           detail: `response too large (over ${MAX_PI_RECORD_CHARS} characters)`,
+          oversizedTail: tail,
         }),
       );
     }
@@ -369,9 +381,9 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       Stream.decodeText(),
       Stream.runForEach((chunk) =>
         Effect.gen(function* () {
-          const { lines, dropped } = frame(chunk);
+          const { lines, dropped, finished } = frame(chunk);
           yield* logDroppedPiRecords(dropped);
-          yield* failDroppedResponses(dropped);
+          yield* failDroppedResponses(finished);
           for (const line of lines) {
             const record = parsePiRecord(line);
             if (record === undefined) {
@@ -387,7 +399,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
     );
     const flushed = frame("\n");
     yield* logDroppedPiRecords(flushed.dropped);
-    yield* failDroppedResponses(flushed.dropped);
+    yield* failDroppedResponses(flushed.finished);
     for (const line of flushed.lines) {
       const trailing = parsePiRecord(line);
       if (trailing !== undefined) yield* routeRecord(trailing);

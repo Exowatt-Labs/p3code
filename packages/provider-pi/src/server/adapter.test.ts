@@ -175,7 +175,8 @@ interface FakePi {
   readonly takeRequest: (type: string) => Effect.Effect<PiRpcRecord>;
   readonly queueEntries: (data: unknown) => void;
   /** The next get_entries response is larger than the stdout record cap, like a 225 MB session. */
-  readonly oversizeNextEntries: () => void;
+  /** Full get_entries replies (no `since`) exceed the stdout record cap, like a huge session. */
+  readonly oversizeFullEntries: (leafId: string | null) => void;
   readonly queueMessages: (data: unknown) => void;
   readonly vetoNextSwitch: () => void;
   readonly queueState: (data: Record<string, unknown>) => void;
@@ -245,7 +246,7 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
   let deferredStateRequest: PiRpcRecord | undefined;
   let failState = false;
   let failThinking = false;
-  let oversizeEntries = false;
+  let oversizedLeaf: { readonly leafId: string | null } | null = null;
   let vetoSwitch = false;
   let vetoNewSession = false;
   let deferredLifecycle: string | undefined;
@@ -393,17 +394,23 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
           deferredStateRequest = record;
           continue;
         }
-        if (record["type"] === "get_entries" && oversizeEntries) {
-          oversizeEntries = false;
+        if (
+          record["type"] === "get_entries" &&
+          record["since"] === undefined &&
+          oversizedLeaf !== null
+        ) {
           yield* Queue.offer(
             stdout,
             new TextEncoder().encode(
-              `{"id":"${String(record["id"])}","type":"response","command":"get_entries","success":true,"data":"`,
+              `{"id":"${String(record["id"])}","type":"response","command":"get_entries","success":true,"data":{"entries":[{"type":"message","id":"old","padding":"`,
             ),
           );
           const chunk = new TextEncoder().encode("x".repeat(8 * 1024 * 1024));
           for (let index = 0; index < 29; index++) yield* Queue.offer(stdout, chunk);
-          yield* Queue.offer(stdout, new TextEncoder().encode('"}\n'));
+          yield* Queue.offer(
+            stdout,
+            new TextEncoder().encode(`"}],"leafId":${JSON.stringify(oversizedLeaf.leafId)}}}\n`),
+          );
           continue;
         }
         if (record["type"] === deferredLifecycle) {
@@ -475,8 +482,8 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
     emit,
     takeRequest,
     queueEntries: (data) => entriesQueue.push(data),
-    oversizeNextEntries: () => {
-      oversizeEntries = true;
+    oversizeFullEntries: (leafId) => {
+      oversizedLeaf = { leafId };
     },
     queueMessages: (data) => messagesQueue.push(data),
     deferNextState: () => {
@@ -2329,10 +2336,99 @@ describe("PiAdapterV2", () => {
       );
       // recordedIdleState has no leafId, so the adapter falls back to get_entries.
       fake.queueState({ sessionFile: session.nativeThreadRef.nativeId });
-      fake.oversizeNextEntries();
+      fake.oversizeFullEntries("aA");
       const resumed = yield* runtime.resumeThread({ providerThread: session });
       assert.equal(resumed.nativeThreadRef?.nativeId, session.nativeThreadRef.nativeId);
       assert.equal(fake.allRequests().at(-1)?.type, "get_entries");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("keeps strong turn refs and rewinds after an older Pi's oversized baseline", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const session = yield* resumableSession(
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        }),
+      );
+      // Older Pi: get_state has no leafId and every full listing is over the record cap.
+      fake.queueState({ sessionFile: session.nativeThreadRef.nativeId });
+      fake.oversizeFullEntries("aA");
+      const before = fake.allRequests().length;
+      const resumed = yield* runtime.resumeThread({ providerThread: session });
+      const runTurn = (name: string, parent: string) =>
+        Effect.gen(function* () {
+          yield* startTurn(runtime, resumed, "default", [], `prompt ${name}`);
+          yield* fake.takeRequest("prompt");
+          fake.queueEntries({
+            entries: [
+              {
+                type: "message",
+                id: `u${name}`,
+                parentId: parent,
+                message: { role: "user", content: [{ type: "text", text: `prompt ${name}` }] },
+              },
+              {
+                type: "message",
+                id: `a${name}`,
+                parentId: `u${name}`,
+                message: { role: "assistant", content: [] },
+              },
+            ],
+            leafId: `a${name}`,
+          });
+          yield* fake.emit({ type: "response", command: "prompt", success: true });
+          yield* fake.emit({ type: "agent_start" });
+          yield* fake.emit({ type: "agent_settled" });
+          const event = yield* takeEvent(
+            (candidate) =>
+              candidate.type === "provider_turn.updated" &&
+              candidate.providerTurn.status === "completed",
+          );
+          assert(event.type === "provider_turn.updated");
+          return event.providerTurn;
+        });
+      const turnB = yield* runTurn("B", "aA");
+      const turnC = yield* runTurn("C", "aB");
+      const listings = fake
+        .allRequests()
+        .slice(before)
+        .filter((request) => request.type === "get_entries")
+        .map((request) => request.since ?? "full");
+      assert.deepEqual(listings, ["full", "aA", "aB"]);
+      assert.deepEqual(turnB.nativeTurnRef, {
+        driver: PI_PROVIDER,
+        nativeId: "uB",
+        strength: "strong",
+      });
+      assert.deepEqual(turnC.nativeTurnRef, {
+        driver: PI_PROVIDER,
+        nativeId: "uC",
+        strength: "strong",
+      });
+
+      // The test's startTurn reuses one run ordinal; the app numbers turns in order.
+      const laterC = { ...turnC, ordinal: turnB.ordinal + 1 };
+      yield* runtime.rollbackThread({
+        providerThread: resumed,
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("checkpoint-b"),
+          appRunOrdinal: 1,
+          providerTurn: turnB,
+        },
+        providerThreadTurns: [turnB, laterC],
+      });
+      assert.deepEqual(
+        fake
+          .allRequests()
+          .filter((request) => request.type === "fork")
+          .map((request) => request.entryId),
+        ["uC"],
+      );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

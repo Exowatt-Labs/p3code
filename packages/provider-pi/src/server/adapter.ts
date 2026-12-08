@@ -72,6 +72,7 @@ import {
   piRecordField as recordField,
   piRecordNumber as recordNumber,
   piRecordString as recordString,
+  PiRpcError,
   type PiRpcConnection,
   type PiRpcRecord,
 } from "./rpc.ts";
@@ -3842,17 +3843,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         // Baseline the session-tree leaf so the first turn's user entry can
         // be located with a `since` cursor instead of a full entry scan.
         // Phi's get_state carries leafId; a full get_entries can exceed the stdout record cap.
-        const stateLeaf = recordField(stateData, "leafId");
-        if (typeof stateLeaf === "string" || stateLeaf === null) {
-          lastKnownLeaf = stateLeaf;
-          leafCursorStale = false;
-        } else {
-          const baselineEntries = yield* setupRequest({ type: "get_entries" }).pipe(
-            Effect.catchTags({ PiRpcError: () => Effect.void }),
-          );
-          lastKnownLeaf = recordString(baselineEntries, "leafId") ?? null;
-          leafCursorStale = baselineEntries === undefined;
-        }
+        const baselineLeaf = yield* readLeaf(stateData, setupRequest({ type: "get_entries" }));
+        lastKnownLeaf = baselineLeaf ?? null;
+        leafCursorStale = baselineLeaf === undefined;
         if (publish)
           yield* emit({
             type: "provider_thread.updated",
@@ -4638,10 +4631,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     threadState = null;
                     return yield* protocolError("Pi fork did not return a persisted session file");
                   }
-                  const entriesData = yield* request({ type: "get_entries" }).pipe(
-                    Effect.orElseSucceed(() => undefined),
-                  );
-                  const leafId = recordString(entriesData, "leafId") ?? null;
+                  const forkLeaf = yield* readLeaf(
+                    forkState,
+                    request({ type: "get_entries" }),
+                  ).pipe(Effect.orElseSucceed(() => undefined));
+                  const leafId = forkLeaf ?? null;
                   // RPC responses bypass the pump; drain prior native events before replacing their binding.
                   const queued = yield* Queue.offer(connection.events, {
                     type: "t3.rollback_barrier",
@@ -4671,7 +4665,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                       appliedThinking = null;
                       appliedSessionName = null;
                       lastKnownLeaf = leafId;
-                      leafCursorStale = entriesData === undefined;
+                      leafCursorStale = forkLeaf === undefined;
                       yield* updateProviderThread(state, {
                         nativeThreadRef: providerRef(forkSessionFile),
                         nativeConversationHeadRef: leafId === null ? null : providerRef(leafId),
@@ -4874,6 +4868,42 @@ function piForkBoundary(input: {
   return ref.strength === "strong" && ref.nativeId !== null
     ? { type: "entry", entryId: ref.nativeId }
     : { type: "uncaptured", turn: boundary, target };
+}
+
+const isPiRpcError = Schema.is(PiRpcError);
+
+// The reply ends `,"leafId":<id or null>}}`; entries precede it, so a dropped one still shows it.
+const OVERSIZED_ENTRIES_LEAF = /,"leafId":(null|"((?:[^"\\]|\\.)*)")\}\}\s*$/;
+
+/** The leaf of a get_entries reply that was too large to read, or undefined. */
+function oversizedEntriesLeaf(error: PiRpcError): string | null | undefined {
+  const match =
+    error.oversizedTail === undefined ? null : OVERSIZED_ENTRIES_LEAF.exec(error.oversizedTail);
+  if (match === null) return undefined;
+  return match[1] === "null" ? null : (JSON.parse(match[1]!) as string);
+}
+
+/**
+ * The session-tree leaf: phi's get_state carries it; older Pi needs get_entries, whose full reply
+ * can exceed the stdout record cap. Undefined when unknown, so the cursor goes stale.
+ */
+function readLeaf<E>(
+  stateData: unknown,
+  readEntries: Effect.Effect<unknown, E>,
+): Effect.Effect<string | null | undefined, E> {
+  const stateLeaf = recordField(stateData, "leafId");
+  if (typeof stateLeaf === "string" || stateLeaf === null) return Effect.succeed(stateLeaf);
+  return readEntries.pipe(
+    Effect.map((entries) => {
+      const leaf = recordField(entries, "leafId");
+      return typeof leaf === "string" || leaf === null ? leaf : undefined;
+    }),
+    // A failed baseline never failed resume; a leaf read from an oversized reply keeps the cursor.
+    Effect.catchIf(
+      (error): error is E & PiRpcError => isPiRpcError(error),
+      (error) => Effect.succeed(oversizedEntriesLeaf(error)),
+    ),
+  );
 }
 
 /** Reads the session tree only for an uncaptured boundary. */
