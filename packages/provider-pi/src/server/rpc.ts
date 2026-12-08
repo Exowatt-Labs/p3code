@@ -117,6 +117,9 @@ const MAX_PI_RECORD_CHARS =
 // Enough of a dropped record to read its `type`, `id` and `command` (Pi writes them first).
 const DROPPED_RECORD_HEAD_CHARS = 256;
 
+// Pi serializes a response as {"id","type":"response","command",...} with JSON.stringify.
+const DROPPED_RESPONSE_ENVELOPE = /^\s*\{"id":"([^"\\]+)","type":"response","command":"([^"\\]+)"/;
+
 interface DroppedPiRecord {
   readonly length: number;
   readonly head: string;
@@ -330,15 +333,16 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
     dropped: ReadonlyArray<DroppedPiRecord>,
   ) {
     for (const { head } of dropped) {
-      if (!/"type"\s*:\s*"response"/.test(head)) continue;
-      const id = /"id"\s*:\s*"([^"]+)"/.exec(head)?.[1];
+      // Only the outer envelope counts: an event's nested tool output can look like a response.
+      const envelope = DROPPED_RESPONSE_ENVELOPE.exec(head);
+      const id = envelope?.[1];
       const pending = id === undefined ? undefined : pendingRequests.get(id);
       if (id === undefined || pending === undefined) continue;
       pendingRequests.delete(id);
       yield* Deferred.fail(
         pending.deferred,
         new PiRpcError({
-          operation: /"command"\s*:\s*"([^"]+)"/.exec(head)?.[1] ?? "request",
+          operation: envelope?.[2] ?? "request",
           detail: `response too large (over ${MAX_PI_RECORD_CHARS} characters)`,
         }),
       );
