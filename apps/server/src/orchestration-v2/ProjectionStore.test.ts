@@ -4618,24 +4618,24 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', ${toolName})
         WHERE thread_id = ${threadId} AND ordinal BETWEEN ${from} AND ${to}`;
       yield* setTool(851, 855, "read");
-      const inlineStatements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
-      const inlineWindow = yield* projectionStore
-        .getThreadSnapshotWindow(threadId, {
-          rowLimit: sqlPageLimit,
-          userTurnLimit: 10,
-          deferWork: true,
-        })
-        .pipe(
-          Effect.provideService(Statement.CurrentTransformer, (statement) => {
-            inlineStatements.push(statement.compile());
-            return Effect.succeed(statement);
-          }),
-        );
-      assert.isFalse(inlineWindow.projection.visibleTurnItems.some((row) => row.item.deferredWork));
-      {
-        const inlinePath = "file:/thread-window-inline-scan?vfs=memdb";
-        using copy = new NodeSqlite.DatabaseSync(inlinePath);
-        yield* sql`VACUUM INTO ${inlinePath}`;
+      // Replays the window's queries on a copy whose LIKE counts one marker per payload searched.
+      const windowWithMarkerScans = Effect.fn(function* () {
+        const statements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+        const window = yield* projectionStore
+          .getThreadSnapshotWindow(threadId, {
+            rowLimit: sqlPageLimit,
+            userTurnLimit: 10,
+            deferWork: true,
+          })
+          .pipe(
+            Effect.provideService(Statement.CurrentTransformer, (statement) => {
+              statements.push(statement.compile());
+              return Effect.succeed(statement);
+            }),
+          );
+        const copyPath = "file:/thread-window-inline-scan?vfs=memdb";
+        using copy = new NodeSqlite.DatabaseSync(copyPath);
+        yield* sql`VACUUM INTO ${copyPath}`;
         let markerScans = 0;
         copy.function("like", { deterministic: true }, (pattern, value) => {
           if (pattern === "%htmlRender%") markerScans += 1;
@@ -4646,21 +4646,22 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             ? 1
             : 0;
         });
-        for (const [query, params] of inlineStatements) {
+        for (const [query, params] of statements) {
           copy.prepare(query).all(...(params as ReadonlyArray<NodeSqlite.SQLInputValue>));
         }
-        assert.strictEqual(markerScans, 0);
-      }
+        return { window, markerScans };
+      });
+      const inline = yield* windowWithMarkerScans();
+      assert.isFalse(inline.window.projection.visibleTurnItems.some((row) => row.item.deferredWork));
+      assert.strictEqual(inline.markerScans, 0);
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = ${sharedRunId},
         payload_json = json_set(payload_json, '$.runId', ${sharedRunId})
         WHERE thread_id = ${threadId} AND ordinal = 850`;
-      const deferredWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
-        rowLimit: sqlPageLimit,
-        userTurnLimit: 10,
-        deferWork: true,
-      });
+      // A group over the limit searches each tool payload once, not once per use of the group.
+      const overLimit = yield* windowWithMarkerScans();
+      assert.strictEqual(overLimit.markerScans, 5);
       assert.isTrue(
-        deferredWindow.projection.visibleTurnItems.some(
+        overLimit.window.projection.visibleTurnItems.some(
           (row) => row.item.deferredWork?.itemCount === 151,
         ),
       );

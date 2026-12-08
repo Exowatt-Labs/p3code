@@ -3485,7 +3485,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   -- reads payloads. Scanning every tool output since the boundary took seconds.
                   SELECT run_id, segment, attempt_id FROM work_rows WHERE can_defer = 1
                   GROUP BY run_id, segment, attempt_id HAVING COUNT(*) > ${THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT}
-                ), work_segments AS (
+                ), work_segments AS MATERIALIZED (
+                  -- Three readers use it; inlined, each would search the foldable payloads again.
                   SELECT work.item_rowid, work.ordinal, work.turn_item_id, work.run_id, work.type,
                     work.attempt_id, work.segment,
                     CASE WHEN work.can_defer = 1 AND foldable.run_id IS NOT NULL THEN NOT EXISTS (
