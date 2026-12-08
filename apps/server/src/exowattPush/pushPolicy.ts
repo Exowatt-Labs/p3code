@@ -1,5 +1,5 @@
 // exowatt: the push policy, a pure function from (event, prefs, history, presence, now) to one
-// decision. It implements Collin's attention scale; `ExowattPush` feeds it and acts on the result.
+// decision. It implements the attention scale; `ExowattPush` feeds it and acts on the result.
 import type {
   ExowattPushAction,
   ExowattPushLevel,
@@ -128,7 +128,7 @@ const clampLevel = (level: number): ExowattPushLevel =>
 export const defaultLevelFor = (type: string): ExowattPushLevel =>
   Object.hasOwn(DEFAULT_TYPE_LEVELS, type) ? DEFAULT_TYPE_LEVELS[type as ExowattPushType] : 1;
 
-/** The type's level after his type, project and thread overrides; any mute wins. */
+/** The type's level after the user's type, project and thread overrides; any mute wins. */
 export function resolveUserLevel(
   event: Pick<PushEvent, "type" | "projectId" | "threadId">,
   prefs: PushPrefs,
@@ -201,7 +201,7 @@ function truncateChars(value: string, max: number): string {
         .trimEnd()}…`;
 }
 
-/** `<emoji> <what changed> → <what he does>`, under 40 characters; the subject gives way first. */
+/** `<emoji> <what changed> → <what the user does>`, under 40 characters; the subject gives way first. */
 export function formatPushTitle(input: {
   readonly emoji: string;
   readonly subject: string;

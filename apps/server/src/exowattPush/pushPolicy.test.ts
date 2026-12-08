@@ -344,7 +344,7 @@ describe("dedupe", () => {
 });
 
 describe("titles", () => {
-  it("formats '<emoji> <what changed> → <what he does>' under 40 characters", () => {
+  it("formats '<emoji> <what changed> → <what the user does>' under 40 characters", () => {
     expect(formatPushTitle({ emoji: "🙋", subject: "Fix login", action: "reply" })).toBe(
       "🙋 Fix login → reply",
     );

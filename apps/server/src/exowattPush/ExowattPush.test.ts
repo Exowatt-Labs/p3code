@@ -8,6 +8,7 @@ import {
   type OrchestrationV2ThreadShell,
   ProjectId,
   type Project,
+  ProviderInstanceId,
   RuntimeRequestId,
   RunId,
   ThreadId,
@@ -47,7 +48,7 @@ const shellAt = (overrides: Partial<OrchestrationV2ThreadShell>): OrchestrationV
     id: THREAD,
     projectId: PROJECT,
     title: "Fix login",
-    modelSelection: { instanceId: "claudeAgent", model: "claude" } as never,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     runtimeMode: "full-access",
     interactionMode: "default",
     branch: null,
@@ -69,7 +70,7 @@ const waitingForApproval = (requestId: string) =>
     status: "waiting",
     pendingRuntimeRequest: {
       id: RuntimeRequestId.make(requestId),
-      kind: "approval",
+      kind: "command",
       createdAt: DateTime.makeUnsafe(NOW),
     },
   });
@@ -101,7 +102,7 @@ const makePush = (input: {
           getThreadShell: (threadId) => Effect.succeed(input.shells.get(threadId) ?? null),
         }),
         Layer.mock(ProjectService.ProjectService)({
-          getById: () => Effect.succeed(Option.some({ id: PROJECT, title: "P3" } as Project)),
+          getById: () => Effect.succeedSome({ id: PROJECT, title: "P3" } as Project),
         }),
       ),
     ),
@@ -214,7 +215,7 @@ describe("ExowattPush", () => {
         yield* push.evaluateThread(THREAD);
         assert.strictEqual(received.length, 2);
 
-        // He opens the thread; the next ask is suppressed while he is looking.
+        // The user opens the thread; the next ask is suppressed while they look.
         shells.set(THREAD, {
           ...waitingForApproval("request-3"),
           lastVisitedAt: DateTime.makeUnsafe(NOW),

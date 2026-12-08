@@ -122,7 +122,7 @@ function threadPushEvent(input: {
     thread,
   });
   if (state === null) return null;
-  // Phi handing back with a 🙋 question ends the run "completed", but it is waiting on him.
+  // Phi handing back with a 🙋 question ends the run "completed", but it waits on the user.
   const handback = state.phase === "completed" && hasAwaitingHumanHandback(thread);
   const type = handback ? "waiting_for_input" : state.phase;
   if (!Object.hasOwn(DEFAULT_TYPE_LEVELS, type)) return null;

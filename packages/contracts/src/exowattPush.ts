@@ -146,7 +146,7 @@ export type SetPushLevelResult = typeof SetPushLevelResult.Type;
 export const NotifyInput = Schema.Struct({
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(80)).annotate({
     description:
-      "'<emoji> <what changed> → <what he does>', under 40 characters; leave out the → part when nothing is needed.",
+      "'<emoji> <what changed> → <what the user does>', under 40 characters; leave out the → part when nothing is needed.",
   }),
   body: TrimmedNonEmptyString.check(Schema.isMaxLength(300)).annotate({
     description: "One line.",
