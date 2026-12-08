@@ -10,7 +10,7 @@ import {
 function makeModel(
   slug: string,
   name: string,
-  efforts: ReadonlyArray<string> = ["low", "medium", "high"],
+  efforts: ReadonlyArray<string> = ["low", "medium", "high", "max"],
 ): ServerProviderModel {
   return {
     slug,
@@ -30,27 +30,34 @@ function makeModel(
 }
 
 const EXOWATT_CATALOG: ReadonlyArray<ServerProviderModel> = [
-  makeModel("exowatt-1m/claude-opus-5-5", "Claude Opus 5.5", ["low", "medium", "high", "xhigh"]),
-  makeModel("exowatt-1m/claude-fable-5-2", "Claude Fable 5.2", ["low", "medium", "high"]),
-  makeModel("openai-codex/gpt-6.1-sol", "GPT-6.1 Sol", ["low", "medium", "high"]),
-  makeModel("openai-codex/gpt-6-luna", "GPT-6 Luna", ["low", "medium", "high"]),
+  makeModel("exowatt-1m/claude-opus-5-5", "Claude Opus 5.5", ["low", "medium", "high", "max"]),
+  makeModel("exowatt-1m/claude-fable-5-2", "Claude Fable 5.2", ["low", "medium", "high", "max"]),
+  makeModel("exowatt-1m/claude-sonnet-5-5", "Claude Sonnet 5.5", ["low", "medium", "high"]),
+  makeModel("exowatt/qwen4", "Qwen 4 (Exowatt Hosted)", ["low", "medium", "high"]),
   makeModel("exowatt/gemini-4-neon", "Gemini 4 Neon", ["low", "medium", "high"]),
+  makeModel("openai-codex/gpt-6.1-sol", "GPT-6.1 Sol", ["low", "medium", "high", "xhigh"]),
+  makeModel("openai-codex/gpt-6-luna", "GPT-6 Luna", ["low", "medium", "high"]),
 ];
 
 describe("roleSubagentRouter", () => {
-  it("routes all 6 semantic roles to expected tiers and catalog models when target.model is omitted", () => {
+  it("routes research to hosted Qwen, mergeable code/review/design to Opus/Fable, test/general to Sonnet, and never picks OpenAI", () => {
     const cases = [
-      { role: "research", tier: "cheap", model: "openai-codex/gpt-6-luna", effort: "high" },
+      { role: "research", tier: "cheap", model: "exowatt/qwen4", effort: "high" },
       {
         role: "implementation",
+        tier: "strong",
+        model: "exowatt-1m/claude-opus-5-5",
+        effort: "high",
+      },
+      { role: "test", tier: "balanced", model: "exowatt-1m/claude-sonnet-5-5", effort: "medium" },
+      {
+        role: "general",
         tier: "balanced",
-        model: "openai-codex/gpt-6.1-sol",
+        model: "exowatt-1m/claude-sonnet-5-5",
         effort: "medium",
       },
-      { role: "test", tier: "balanced", model: "openai-codex/gpt-6.1-sol", effort: "medium" },
-      { role: "general", tier: "balanced", model: "openai-codex/gpt-6.1-sol", effort: "medium" },
       { role: "review", tier: "strong", model: "exowatt-1m/claude-opus-5-5", effort: "medium" },
-      { role: "design", tier: "strong", model: "exowatt-1m/claude-opus-5-5", effort: "medium" },
+      { role: "design", tier: "strong", model: "exowatt-1m/claude-opus-5-5", effort: "high" },
     ] as const;
 
     for (const c of cases) {
@@ -67,6 +74,8 @@ describe("roleSubagentRouter", () => {
         optionSelection: { id: "thinkingLevel", value: c.effort },
         source: "role_rule",
       });
+      assert.notInclude(decision?.model ?? "", "openai");
+      assert.notInclude(decision?.model ?? "", "gpt-");
     }
   });
 
@@ -77,6 +86,17 @@ describe("roleSubagentRouter", () => {
       advertisedModels: EXOWATT_CATALOG,
     });
     assert.isUndefined(decision);
+  });
+
+  it("falls back to Fable for implementation when Opus is absent from the catalog", () => {
+    const fableOnlyCatalog = [makeModel("exowatt-1m/claude-fable-5-2", "Claude Fable 5.2")];
+    const decision = resolveRoleSubagentRoute({
+      role: "implementation",
+      requestedModel: undefined,
+      advertisedModels: fableOnlyCatalog,
+    });
+    assert.equal(decision?.model, "exowatt-1m/claude-fable-5-2");
+    assert.deepEqual(decision?.optionSelection, { id: "thinkingLevel", value: "high" });
   });
 
   it("returns undefined (inherits parent) when role is omitted or catalog has no matching model", () => {
@@ -91,7 +111,7 @@ describe("roleSubagentRouter", () => {
       resolveRoleSubagentRoute({
         role: "research",
         requestedModel: undefined,
-        advertisedModels: [makeModel("custom/unknown-model", "Unknown Model")],
+        advertisedModels: [makeModel("openai-codex/gpt-6-luna", "GPT-6 Luna")],
       }),
     );
     assert.isUndefined(
@@ -103,47 +123,23 @@ describe("roleSubagentRouter", () => {
     );
   });
 
-  it("clamps preferred effort gracefully when target model only advertises a subset of levels", () => {
-    const restrictedCatalog = [makeModel("exowatt/terra", "Terra", ["low", "medium"])];
+  it("never emits light/low or max/xhigh reasoning effort even if medium/high are unavailable", () => {
+    const mediumOnlyCatalog = [makeModel("exowatt/qwen4", "Qwen 4", ["low", "medium", "max"])];
     const decision = resolveRoleSubagentRoute({
       role: "research",
       requestedModel: undefined,
-      advertisedModels: restrictedCatalog,
+      advertisedModels: mediumOnlyCatalog,
     });
-    assert.equal(decision?.model, "exowatt/terra");
+    assert.equal(decision?.model, "exowatt/qwen4");
     assert.deepEqual(decision?.optionSelection, { id: "thinkingLevel", value: "medium" });
-  });
 
-  it("matches Anthropic-only provider catalogs cleanly (Haiku -> Sonnet -> Opus)", () => {
-    const claudeCatalog = [
-      makeModel("claude-opus-5-5", "Claude Opus 5.5"),
-      makeModel("claude-sonnet-5-5", "Claude Sonnet 5.5"),
-      makeModel("claude-haiku-5-5", "Claude Haiku 5.5"),
-    ];
-    assert.equal(
-      resolveRoleSubagentRoute({
-        role: "research",
-        requestedModel: undefined,
-        advertisedModels: claudeCatalog,
-      })?.model,
-      "claude-haiku-5-5",
-    );
-    assert.equal(
-      resolveRoleSubagentRoute({
-        role: "implementation",
-        requestedModel: undefined,
-        advertisedModels: claudeCatalog,
-      })?.model,
-      "claude-sonnet-5-5",
-    );
-    assert.equal(
-      resolveRoleSubagentRoute({
-        role: "review",
-        requestedModel: undefined,
-        advertisedModels: claudeCatalog,
-      })?.model,
-      "claude-opus-5-5",
-    );
+    const extremeOnlyCatalog = [makeModel("exowatt/qwen4", "Qwen 4", ["low", "max", "xhigh"])];
+    const extremeDecision = resolveRoleSubagentRoute({
+      role: "research",
+      requestedModel: undefined,
+      advertisedModels: extremeOnlyCatalog,
+    });
+    assert.isUndefined(extremeDecision?.optionSelection);
   });
 
   it("stays disabled by default until explicitly enabled via P3_ROLE_SUBAGENT_ROUTER", () => {

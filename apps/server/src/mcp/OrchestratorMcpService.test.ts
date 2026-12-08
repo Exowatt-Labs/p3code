@@ -4520,14 +4520,14 @@ describe("OrchestratorMcpService provider resolution", () => {
               capabilities: null,
             },
             {
-              slug: "openai-codex/gpt-6.1-sol",
-              name: "GPT-6.1 Sol",
+              slug: "exowatt-1m/claude-sonnet-5-5",
+              name: "Claude Sonnet 5.5",
               isCustom: false,
               capabilities: null,
             },
             {
-              slug: "openai-codex/gpt-6-luna",
-              name: "GPT-6 Luna",
+              slug: "exowatt/qwen4",
+              name: "Qwen 4",
               isCustom: false,
               capabilities: null,
             },
@@ -4539,7 +4539,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           origin: "app_owned",
           childThreadId,
           providerInstanceId: codexInstanceId,
-          model: "openai-codex/gpt-6-luna",
+          model: "exowatt/qwen4",
           status: "running",
           result: null,
         };
@@ -4593,6 +4593,12 @@ describe("OrchestratorMcpService provider resolution", () => {
                 clientRequestId: "role-route-research",
               });
               yield* service.delegateTask(scope, {
+                task: "Run the unit test suite and report failures.",
+                role: "test",
+                mode: "async",
+                clientRequestId: "role-route-test",
+              });
+              yield* service.delegateTask(scope, {
                 task: "Implement the small parser fix with unit tests.",
                 role: "implementation",
                 mode: "async",
@@ -4608,10 +4614,11 @@ describe("OrchestratorMcpService provider resolution", () => {
               const commands = (yield* Ref.get(dispatched)) as ReadonlyArray<{
                 readonly modelSelection: { readonly model: string };
               }>;
-              assert.equal(commands.length, 3);
-              assert.equal(commands[0]!.modelSelection.model, "openai-codex/gpt-6-luna");
-              assert.equal(commands[1]!.modelSelection.model, "openai-codex/gpt-6.1-sol");
+              assert.equal(commands.length, 4);
+              assert.equal(commands[0]!.modelSelection.model, "exowatt/qwen4");
+              assert.equal(commands[1]!.modelSelection.model, "exowatt-1m/claude-sonnet-5-5");
               assert.equal(commands[2]!.modelSelection.model, "exowatt-1m/claude-opus-5-5");
+              assert.equal(commands[3]!.modelSelection.model, "exowatt-1m/claude-opus-5-5");
             }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies)))),
           (prev) => setEnv(prev).pipe(Effect.asVoid),
         );
