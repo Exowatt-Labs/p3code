@@ -133,7 +133,7 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
-import { isRoleSubagentRouterEnabled, resolveRoleSubagentRoute } from "./roleSubagentRouter.ts";
+import { readRoleSubagentRouterConfig, resolveSystem1SubagentRoute } from "./roleSubagentRouter.ts";
 import { isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -1506,6 +1506,8 @@ const make = Effect.gen(function* () {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly target: OrchestratorMcpTarget | undefined;
     readonly role?: OrchestratorMcpDelegateTaskInput["role"];
+    readonly task?: string;
+    readonly title?: string | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
     /** Receipt replays bypass current settings because they start no work. Dispatch must reuse the checked command ID. */
     readonly skipProjectEnablementFilter?: boolean;
@@ -1586,15 +1588,24 @@ const make = Effect.gen(function* () {
 
     const inheritedSelection = input.parent.thread.modelSelection;
     const requestedModel = input.target?.model;
-    // exowatt: when gated on (`P3_ROLE_SUBAGENT_ROUTER=1`) and caller omitted target.model,
-    // map the delegated task's semantic `role` invisibly to a catalog-validated model/effort.
-    const roleRoute = isRoleSubagentRouterEnabled()
-      ? resolveRoleSubagentRoute({
-          role: input.role,
-          requestedModel,
-          advertisedModels: provider.models,
-        })
-      : undefined;
+    const routerConfig = readRoleSubagentRouterConfig();
+    // exowatt: when enabled (`P3_ROLE_SUBAGENT_ROUTER=1` or `P3_SYSTEM1_ROUTER_URL`) and caller
+    // omitted target.model, query our System-1 judgment model (failing open to static role rules).
+    const roleRoute =
+      routerConfig.enabled && requestedModel === undefined && input.task !== undefined
+        ? yield* Effect.promise(() =>
+            resolveSystem1SubagentRoute({
+              task: input.task!,
+              title: input.title,
+              role: input.role,
+              requestedModel,
+              advertisedModels: provider.models,
+              endpointUrl: routerConfig.system1Url,
+              apiKey: routerConfig.apiKey,
+              timeoutMs: routerConfig.timeoutMs,
+            }),
+          )
+        : undefined;
     const model =
       requestedModel ??
       roleRoute?.model ??
@@ -2673,6 +2684,8 @@ const make = Effect.gen(function* () {
         parent,
         target: input.target,
         role: input.role,
+        task: input.task,
+        title: input.title,
         providers,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
       });

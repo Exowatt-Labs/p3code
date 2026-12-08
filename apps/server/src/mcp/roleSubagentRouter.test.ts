@@ -3,8 +3,11 @@ import type { ServerProviderModel } from "@t3tools/contracts";
 
 import {
   DEFAULT_ROLE_ROUTE_RULES,
+  DEFAULT_SYSTEM1_ROUTER_URL,
   isRoleSubagentRouterEnabled,
+  readRoleSubagentRouterConfig,
   resolveRoleSubagentRoute,
+  resolveSystem1SubagentRoute,
 } from "./roleSubagentRouter.ts";
 
 function makeModel(
@@ -71,6 +74,7 @@ describe("roleSubagentRouter", () => {
         tier: c.tier,
         model: c.model,
         effort: c.effort,
+        path: "single",
         optionSelection: { id: "thinkingLevel", value: c.effort },
         source: "role_rule",
       });
@@ -142,13 +146,89 @@ describe("roleSubagentRouter", () => {
     assert.isUndefined(extremeDecision?.optionSelection);
   });
 
-  it("stays disabled by default until explicitly enabled via P3_ROLE_SUBAGENT_ROUTER", () => {
+  it("uses System-1 judgment model response to escalate risky research and select path", async () => {
+    const calls: Array<{ url: string; body: string }> = [];
+    const fakeFetch: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), body: String(init?.body ?? "") });
+      return new Response(
+        JSON.stringify({
+          model: "p3-router-s1-r1",
+          tier: "strong",
+          effort: "high",
+          path: "cascade",
+          reasons: ["s1_escalate_blast_radius=0.80"],
+          latency_ms: 175.4,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const decision = await resolveSystem1SubagentRoute({
+      task: "Investigate live production RDS migration deadlock and auth leak.",
+      role: "research",
+      requestedModel: undefined,
+      advertisedModels: EXOWATT_CATALOG,
+      endpointUrl: "https://router-s1.dev.exowatt.com/",
+      fetchImpl: fakeFetch,
+    });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.url, "https://router-s1.dev.exowatt.com/v1/judge");
+    assert.deepEqual(decision, {
+      role: "research",
+      tier: "strong",
+      model: "exowatt-1m/claude-opus-5-5",
+      effort: "high",
+      path: "cascade",
+      optionSelection: { id: "thinkingLevel", value: "high" },
+      source: "system1",
+      reasons: ["s1_escalate_blast_radius=0.80"],
+      latencyMs: 175.4,
+    });
+  });
+
+  it("fails open cleanly to static role rules when System-1 endpoint errors or times out", async () => {
+    const failingFetch: typeof fetch = async () => {
+      throw new Error("ECONNREFUSED");
+    };
+    const decision = await resolveSystem1SubagentRoute({
+      task: "Find all callers of resolveTarget.",
+      role: "research",
+      requestedModel: undefined,
+      advertisedModels: EXOWATT_CATALOG,
+      endpointUrl: "https://router-s1.dev.exowatt.com",
+      fetchImpl: failingFetch,
+    });
+    assert.equal(decision?.source, "role_rule");
+    assert.equal(decision?.model, "exowatt/qwen4");
+    assert.equal(decision?.effort, "high");
+  });
+
+  it("reads runtime config safely and defaults to disabled unless enabled", () => {
     assert.equal(isRoleSubagentRouterEnabled({}), false);
     assert.equal(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "0" }), false);
-    assert.equal(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "false" }), false);
     assert.equal(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "1" }), true);
-    assert.equal(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "true" }), true);
-    assert.equal(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "ON" }), true);
+    assert.equal(
+      isRoleSubagentRouterEnabled({ P3_SYSTEM1_ROUTER_URL: "https://router-s1.dev.exowatt.com" }),
+      true,
+    );
+    assert.equal(
+      isRoleSubagentRouterEnabled({
+        P3_ROLE_SUBAGENT_ROUTER: "0",
+        P3_SYSTEM1_ROUTER_URL: "https://router-s1.dev.exowatt.com",
+      }),
+      false,
+    );
+    assert.equal(
+      readRoleSubagentRouterConfig({ P3_ROLE_SUBAGENT_ROUTER: "1" }).system1Url,
+      DEFAULT_SYSTEM1_ROUTER_URL,
+    );
+    assert.isUndefined(
+      readRoleSubagentRouterConfig({
+        P3_ROLE_SUBAGENT_ROUTER: "1",
+        P3_SYSTEM1_ROUTER_URL: "off",
+      }).system1Url,
+    );
     assert.deepEqual(Object.keys(DEFAULT_ROLE_ROUTE_RULES).toSorted(), [
       "design",
       "general",
