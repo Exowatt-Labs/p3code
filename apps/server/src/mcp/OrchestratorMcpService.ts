@@ -133,6 +133,7 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
+import { isRoleSubagentRouterEnabled, resolveRoleSubagentRoute } from "./roleSubagentRouter.ts";
 import { isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -1504,6 +1505,7 @@ const make = Effect.gen(function* () {
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly target: OrchestratorMcpTarget | undefined;
+    readonly role?: OrchestratorMcpDelegateTaskInput["role"];
     readonly providers: ReadonlyArray<ServerProvider>;
     /** Receipt replays bypass current settings because they start no work. Dispatch must reuse the checked command ID. */
     readonly skipProjectEnablementFilter?: boolean;
@@ -1584,8 +1586,18 @@ const make = Effect.gen(function* () {
 
     const inheritedSelection = input.parent.thread.modelSelection;
     const requestedModel = input.target?.model;
+    // exowatt: when gated on (`P3_ROLE_SUBAGENT_ROUTER=1`) and caller omitted target.model,
+    // map the delegated task's semantic `role` invisibly to a catalog-validated model/effort.
+    const roleRoute = isRoleSubagentRouterEnabled()
+      ? resolveRoleSubagentRoute({
+          role: input.role,
+          requestedModel,
+          advertisedModels: provider.models,
+        })
+      : undefined;
     const model =
       requestedModel ??
+      roleRoute?.model ??
       (instanceId === inheritedSelection.instanceId
         ? inheritedSelection.model
         : provider.models[0]?.slug);
@@ -1610,6 +1622,7 @@ const make = Effect.gen(function* () {
     }
 
     const inheritsOptions =
+      roleRoute === undefined &&
       instanceId === inheritedSelection.instanceId &&
       (advertised?.slug ?? model) ===
         (advertisedModel(provider, inheritedSelection.model)?.slug ?? inheritedSelection.model);
@@ -1618,7 +1631,9 @@ const make = Effect.gen(function* () {
           withLegacyUltracodeEffort(descriptors, inheritedSelection.options),
           descriptors,
         )
-      : undefined;
+      : roleRoute?.optionSelection !== undefined
+        ? [roleRoute.optionSelection]
+        : undefined;
     if (requestedOptions !== undefined) {
       const selections = new Map(
         (requestedOptions.length === 0 ? [] : (options ?? [])).map((selection) => [
@@ -1630,7 +1645,7 @@ const make = Effect.gen(function* () {
         selections.set(selection.id, selection);
       }
       options = [...selections.values()];
-    } else if (!inheritsOptions) {
+    } else if (!inheritsOptions && roleRoute === undefined) {
       // exowatt: a model-only override keeps the parent's effort, clamped to what the
       // target model advertises; the child would otherwise run at its default.
       const targetDescriptors = provider.models.find((candidate) => candidate.slug === model)
@@ -2657,6 +2672,7 @@ const make = Effect.gen(function* () {
       const target = yield* resolveTargetRechecking({
         parent,
         target: input.target,
+        role: input.role,
         providers,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
       });

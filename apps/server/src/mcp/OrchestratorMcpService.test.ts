@@ -4500,6 +4500,123 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
     );
   });
+
+  it.effect(
+    "delegateTask routes by semantic role when P3_ROLE_SUBAGENT_ROUTER=1 and target.model is omitted, while preserving explicit pins",
+    () =>
+      Effect.gen(function* () {
+        const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const provider: ServerProvider = {
+          ...providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "exowatt-1m/claude-opus-5-5",
+          }),
+          models: [
+            {
+              slug: "exowatt-1m/claude-opus-5-5",
+              name: "Claude Opus 5.5",
+              isCustom: false,
+              capabilities: null,
+            },
+            {
+              slug: "openai-codex/gpt-6.1-sol",
+              name: "GPT-6.1 Sol",
+              isCustom: false,
+              capabilities: null,
+            },
+            {
+              slug: "openai-codex/gpt-6-luna",
+              name: "GPT-6 Luna",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+        };
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          origin: "app_owned",
+          childThreadId,
+          providerInstanceId: codexInstanceId,
+          model: "openai-codex/gpt-6-luna",
+          status: "running",
+          result: null,
+        };
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(false),
+            getThreadRecords: (id) =>
+              Effect.succeed(id === parentThreadId ? parentProjection([task]) : childProjection),
+            dispatch: (command) =>
+              Ref.update(dispatched, (list) => [...list, command]).pipe(
+                Effect.as({
+                  sequence: 1,
+                  storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+                } as never),
+              ),
+          }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([provider]),
+          }),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({}),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ServerSettings.layerTest(),
+        );
+
+        const setEnv = (value: string | undefined) =>
+          Effect.sync(() => {
+            const env = globalThis.process.env;
+            const prev = env.P3_ROLE_SUBAGENT_ROUTER;
+            if (value === undefined) {
+              delete env.P3_ROLE_SUBAGENT_ROUTER;
+            } else {
+              env.P3_ROLE_SUBAGENT_ROUTER = value;
+            }
+            return prev;
+          });
+
+        yield* Effect.acquireUseRelease(
+          setEnv("1"),
+          () =>
+            Effect.gen(function* () {
+              const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+              yield* service.delegateTask(scope, {
+                task: "Search the repo for all callers of resolveTarget.",
+                role: "research",
+                mode: "async",
+                clientRequestId: "role-route-research",
+              });
+              yield* service.delegateTask(scope, {
+                task: "Implement the small parser fix with unit tests.",
+                role: "implementation",
+                mode: "async",
+                clientRequestId: "role-route-impl",
+              });
+              yield* service.delegateTask(scope, {
+                task: "Explicit pin must always win.",
+                role: "research",
+                target: { model: "exowatt-1m/claude-opus-5-5" },
+                mode: "async",
+                clientRequestId: "role-route-pin",
+              });
+              const commands = (yield* Ref.get(dispatched)) as ReadonlyArray<{
+                readonly modelSelection: { readonly model: string };
+              }>;
+              assert.equal(commands.length, 3);
+              assert.equal(commands[0]!.modelSelection.model, "openai-codex/gpt-6-luna");
+              assert.equal(commands[1]!.modelSelection.model, "openai-codex/gpt-6.1-sol");
+              assert.equal(commands[2]!.modelSelection.model, "exowatt-1m/claude-opus-5-5");
+            }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies)))),
+          (prev) => setEnv(prev).pipe(Effect.asVoid),
+        );
+      }),
+  );
 });
 
 describe("OrchestratorMcpService thread lookup", () => {
