@@ -3841,11 +3841,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         threadState = { providerThread, activeTurn: null };
         // Baseline the session-tree leaf so the first turn's user entry can
         // be located with a `since` cursor instead of a full entry scan.
-        const baselineEntries = yield* setupRequest({ type: "get_entries" }).pipe(
-          Effect.catchTags({ PiRpcError: () => Effect.void }),
-        );
-        lastKnownLeaf = recordString(baselineEntries, "leafId") ?? null;
-        leafCursorStale = baselineEntries === undefined;
+        // Phi's get_state carries leafId; a full get_entries can exceed the stdout record cap.
+        const stateLeaf = recordField(stateData, "leafId");
+        if (typeof stateLeaf === "string" || stateLeaf === null) {
+          lastKnownLeaf = stateLeaf;
+          leafCursorStale = false;
+        } else {
+          const baselineEntries = yield* setupRequest({ type: "get_entries" }).pipe(
+            Effect.catchTags({ PiRpcError: () => Effect.void }),
+          );
+          lastKnownLeaf = recordString(baselineEntries, "leafId") ?? null;
+          leafCursorStale = baselineEntries === undefined;
+        }
         if (publish)
           yield* emit({
             type: "provider_thread.updated",

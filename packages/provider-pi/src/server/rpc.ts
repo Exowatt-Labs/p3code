@@ -114,19 +114,33 @@ interface PendingPiRequest {
 const MAX_PI_RECORD_CHARS =
   2 * MAX_TOOL_OUTPUT_IMAGES * MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH + 8 * 1024 * 1024;
 
+// Enough of a dropped record to read its `type`, `id` and `command` (Pi writes them first).
+const DROPPED_RECORD_HEAD_CHARS = 256;
+
+interface DroppedPiRecord {
+  readonly length: number;
+  readonly head: string;
+}
+
 function makeJsonlFramer() {
   let buffer = "";
   let dropping = false;
   return (chunk: string) => {
     const lines: string[] = [];
-    const droppedLengths: number[] = [];
+    const dropped: DroppedPiRecord[] = [];
     let start = 0;
     while (start < chunk.length) {
       const newline = chunk.indexOf("\n", start);
       const end = newline < 0 ? chunk.length : newline;
       if (!dropping) {
         if (buffer.length + end - start > MAX_PI_RECORD_CHARS) {
-          droppedLengths.push(buffer.length + end - start);
+          dropped.push({
+            length: buffer.length + end - start,
+            head: (
+              buffer.slice(0, DROPPED_RECORD_HEAD_CHARS) +
+              chunk.slice(start, start + DROPPED_RECORD_HEAD_CHARS)
+            ).slice(0, DROPPED_RECORD_HEAD_CHARS),
+          });
           buffer = "";
           dropping = true;
         } else {
@@ -141,15 +155,15 @@ function makeJsonlFramer() {
       dropping = false;
       start = newline + 1;
     }
-    return { lines, droppedLengths };
+    return { lines, dropped };
   };
 }
 
 // Report the observed length before LF arrives; an unterminated response can time out first.
-const logDroppedPiRecords = (droppedLengths: ReadonlyArray<number>) =>
+const logDroppedPiRecords = (dropped: ReadonlyArray<DroppedPiRecord>) =>
   Effect.forEach(
-    droppedLengths,
-    (recordLength) =>
+    dropped,
+    ({ length: recordLength }) =>
       Effect.logWarning("Dropping oversized pi stdout record.", {
         recordLength,
         maxRecordLength: MAX_PI_RECORD_CHARS,
@@ -311,6 +325,26 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       yield* Queue.offer(events, record);
     });
 
+  // A dropped response would otherwise leave its request waiting for the full timeout.
+  const failDroppedResponses = Effect.fnUntraced(function* (
+    dropped: ReadonlyArray<DroppedPiRecord>,
+  ) {
+    for (const { head } of dropped) {
+      if (!/"type"\s*:\s*"response"/.test(head)) continue;
+      const id = /"id"\s*:\s*"([^"]+)"/.exec(head)?.[1];
+      const pending = id === undefined ? undefined : pendingRequests.get(id);
+      if (id === undefined || pending === undefined) continue;
+      pendingRequests.delete(id);
+      yield* Deferred.fail(
+        pending.deferred,
+        new PiRpcError({
+          operation: /"command"\s*:\s*"([^"]+)"/.exec(head)?.[1] ?? "request",
+          detail: `response too large (over ${MAX_PI_RECORD_CHARS} characters)`,
+        }),
+      );
+    }
+  });
+
   // Watch exit before reading stdout so immediate crashes populate exitDeferred for diagnosis.
   yield* child.exitCode.pipe(
     Effect.matchEffect({
@@ -331,8 +365,9 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       Stream.decodeText(),
       Stream.runForEach((chunk) =>
         Effect.gen(function* () {
-          const { lines, droppedLengths } = frame(chunk);
-          yield* logDroppedPiRecords(droppedLengths);
+          const { lines, dropped } = frame(chunk);
+          yield* logDroppedPiRecords(dropped);
+          yield* failDroppedResponses(dropped);
           for (const line of lines) {
             const record = parsePiRecord(line);
             if (record === undefined) {
@@ -347,7 +382,8 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       ),
     );
     const flushed = frame("\n");
-    yield* logDroppedPiRecords(flushed.droppedLengths);
+    yield* logDroppedPiRecords(flushed.dropped);
+    yield* failDroppedResponses(flushed.dropped);
     for (const line of flushed.lines) {
       const trailing = parsePiRecord(line);
       if (trailing !== undefined) yield* routeRecord(trailing);

@@ -174,6 +174,8 @@ interface FakePi {
   readonly emit: (record: PiRpcRecord, chunkBytes?: number) => Effect.Effect<void>;
   readonly takeRequest: (type: string) => Effect.Effect<PiRpcRecord>;
   readonly queueEntries: (data: unknown) => void;
+  /** The next get_entries response is larger than the stdout record cap, like a 225 MB session. */
+  readonly oversizeNextEntries: () => void;
   readonly queueMessages: (data: unknown) => void;
   readonly vetoNextSwitch: () => void;
   readonly queueState: (data: Record<string, unknown>) => void;
@@ -243,6 +245,7 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
   let deferredStateRequest: PiRpcRecord | undefined;
   let failState = false;
   let failThinking = false;
+  let oversizeEntries = false;
   let vetoSwitch = false;
   let vetoNewSession = false;
   let deferredLifecycle: string | undefined;
@@ -390,6 +393,19 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
           deferredStateRequest = record;
           continue;
         }
+        if (record["type"] === "get_entries" && oversizeEntries) {
+          oversizeEntries = false;
+          yield* Queue.offer(
+            stdout,
+            new TextEncoder().encode(
+              `{"id":"${String(record["id"])}","type":"response","command":"get_entries","success":true,"data":"`,
+            ),
+          );
+          const chunk = new TextEncoder().encode("x".repeat(8 * 1024 * 1024));
+          for (let index = 0; index < 29; index++) yield* Queue.offer(stdout, chunk);
+          yield* Queue.offer(stdout, new TextEncoder().encode('"}\n'));
+          continue;
+        }
         if (record["type"] === deferredLifecycle) {
           deferredLifecycle = undefined;
           continue;
@@ -459,6 +475,9 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
     emit,
     takeRequest,
     queueEntries: (data) => entriesQueue.push(data),
+    oversizeNextEntries: () => {
+      oversizeEntries = true;
+    },
     queueMessages: (data) => messagesQueue.push(data),
     deferNextState: () => {
       deferState = true;
@@ -2217,6 +2236,103 @@ describe("PiAdapterV2", () => {
       assert.equal(args[args.indexOf("--fork") + 1], otherCwd.nativeThreadRef?.nativeId);
       assert.equal(lastSwitch(), forkFile);
       assert.equal(resumed.nativeThreadRef?.nativeId, forkFile);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  const resumableSession = Effect.fnUntraced(function* (
+    providerThread: OrchestrationV2ProviderThread,
+  ) {
+    const host = yield* ProviderHost.ProviderHost;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const file = `${yield* fileSystem.makeTempDirectoryScoped()}/big.jsonl`;
+    yield* fileSystem.writeFileString(
+      file,
+      `${JSON.stringify({ type: "session", version: 3, id: "s", cwd: host.paths.cwd })}\n{}\n`,
+    );
+    return {
+      ...providerThread,
+      nativeThreadRef: { driver: PI_PROVIDER, nativeId: file, strength: "strong" as const },
+    };
+  });
+
+  it.effect("resumes from get_state's leafId without listing every entry", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const session = yield* resumableSession(
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        }),
+      );
+      fake.queueState({ sessionFile: session.nativeThreadRef.nativeId, leafId: "aA" });
+      const before = fake.allRequests().length;
+      const resumed = yield* runtime.resumeThread({ providerThread: session });
+      // A full get_entries of a huge session is one stdout line over the record cap.
+      assert.deepEqual(
+        fake
+          .allRequests()
+          .slice(before)
+          .map((request) => request.type)
+          .filter((type) => type === "get_entries"),
+        [],
+      );
+
+      yield* startTurn(runtime, resumed, "default", [], "prompt B");
+      yield* fake.takeRequest("prompt");
+      fake.queueEntries({
+        entries: [
+          {
+            type: "message",
+            id: "uB",
+            parentId: "aA",
+            message: { role: "user", content: [{ type: "text", text: "prompt B" }] },
+          },
+          {
+            type: "message",
+            id: "aB",
+            parentId: "uB",
+            message: { role: "assistant", content: [] },
+          },
+        ],
+        leafId: "aB",
+      });
+      yield* fake.emit({ type: "response", command: "prompt", success: true });
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "agent_settled" });
+      const turn = yield* takeEvent(
+        (event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
+      );
+      assert.equal(
+        fake.allRequests().findLast((request) => request.type === "get_entries")?.since,
+        "aA",
+      );
+      assert.deepEqual(
+        turn.type === "provider_turn.updated" ? turn.providerTurn.nativeTurnRef : undefined,
+        { driver: PI_PROVIDER, nativeId: "uB", strength: "strong" },
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("resumes when an older Pi's baseline get_entries is too large to read", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const session = yield* resumableSession(
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        }),
+      );
+      // recordedIdleState has no leafId, so the adapter falls back to get_entries.
+      fake.queueState({ sessionFile: session.nativeThreadRef.nativeId });
+      fake.oversizeNextEntries();
+      const resumed = yield* runtime.resumeThread({ providerThread: session });
+      assert.equal(resumed.nativeThreadRef?.nativeId, session.nativeThreadRef.nativeId);
+      assert.equal(fake.allRequests().at(-1)?.type, "get_entries");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -7461,7 +7577,10 @@ describe("PiRpc framing", () => {
       yield* push('{"type":"agent_');
       yield* push('start"}\r\n{"type":"agent_settled"}\nnot json\n{"type":"queue_update"}\n');
 
-      const head = '{"type":"must_not_emit","text":"';
+      const entries = yield* connection
+        .request({ type: "get_entries" })
+        .pipe(Effect.asVoid, Effect.flip, Effect.forkScoped({ startImmediately: true }));
+      const head = '{"id":"t3-0","type":"response","command":"get_entries","success":true,"data":"';
       yield* push(head);
       const chunk = new TextEncoder().encode("x".repeat(8 * 1024 * 1024));
       for (let index = 0; index < 32; index++) yield* Queue.offer(stdout, chunk);
@@ -7475,6 +7594,10 @@ describe("PiRpc framing", () => {
       const third = yield* Queue.take(connection.events);
       assert.equal(third["type"], "queue_update");
       assert.equal((yield* Queue.take(connection.events))["type"], "after_oversized");
+      // A dropped response fails its request at once instead of waiting out the timeout.
+      const error = yield* Fiber.join(entries);
+      assert.equal(error._tag, "PiRpcError");
+      assert.include(error.message, "get_entries failed: response too large");
       assert.lengthOf(warnings, 1);
       const [text, annotations] = warnings[0] ?? [];
       assert.equal(text, "Dropping oversized pi stdout record.");
