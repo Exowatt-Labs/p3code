@@ -7,7 +7,8 @@ import type {
 /** Maps a delegated task's semantic `role` to a catalog-validated model/effort when target.model is omitted. */
 export type RoleRouterTier = "cheap" | "balanced" | "strong";
 
-export type RoleRouterEffort = "low" | "medium" | "high";
+/** Only medium or high reasoning — never light/low or max/xhigh. */
+export type RoleRouterEffort = "medium" | "high";
 
 export interface RoleRouteRule {
   readonly tier: RoleRouterTier;
@@ -25,44 +26,46 @@ export interface RoleRouteDecision {
 }
 
 export const DEFAULT_ROLE_ROUTE_RULES: Readonly<Record<OrchestratorMcpTaskRole, RoleRouteRule>> = {
-  // Read-only exploration/audits: ultra-cheap tier (20-36x cheaper than frontier).
+  // Read-only research/exploration: Exowatt self-hosted Qwen on gateway ($0/tok hosted_vllm).
   research: {
     tier: "cheap",
     preferredEffort: "high",
-    modelMatchers: ["gpt-6-luna", "exowatt/terra", "terra", "luna", "haiku", "mini", "flash"],
+    modelMatchers: ["exowatt/qwen4", "qwen4", "qwen-coder", "qwen"],
   },
-  // Routine verification & test execution: balanced tier (~45% cheaper than Opus).
+  // Routine verification & test execution: Sonnet/Neon (no OpenAI models).
   test: {
     tier: "balanced",
     preferredEffort: "medium",
-    modelMatchers: ["gpt-6.1-sol", "exowatt/sol", "sol", "sonnet", "gemini-4-neon"],
+    modelMatchers: ["claude-sonnet-5-5", "claude-sonnet", "sonnet", "gemini-4-neon"],
   },
-  // Scoped coding/edits: balanced tier (tied Opus 18/29 at -47% cost on SWE-Together).
+  // Mergeable code writing: Opus or Fable only (never OpenAI).
   implementation: {
-    tier: "balanced",
-    preferredEffort: "medium",
-    modelMatchers: ["gpt-6.1-sol", "exowatt/sol", "sol", "sonnet", "gemini-4-neon"],
+    tier: "strong",
+    preferredEffort: "high",
+    modelMatchers: ["claude-opus-5-5", "claude-opus", "opus", "claude-fable-5-2", "fable"],
   },
+  // General delegation: Sonnet/Neon balanced default (no OpenAI).
   general: {
     tier: "balanced",
     preferredEffort: "medium",
-    modelMatchers: ["gpt-6.1-sol", "exowatt/sol", "sol", "sonnet", "gemini-4-neon"],
+    modelMatchers: ["claude-sonnet-5-5", "claude-sonnet", "sonnet", "gemini-4-neon"],
   },
-  // Independent review/critique: frontier tier.
+  // Independent review/critique: Opus or Fable.
   review: {
     tier: "strong",
     preferredEffort: "medium",
-    modelMatchers: ["claude-opus-5-5", "opus", "gpt-6.1-sol", "gemini-4-neon"],
+    modelMatchers: ["claude-opus-5-5", "claude-opus", "opus", "claude-fable-5-2", "fable"],
   },
-  // Architecture & visual/product taste: frontier tier.
+  // Architecture & visual/product taste: Opus or Fable.
   design: {
     tier: "strong",
-    preferredEffort: "medium",
-    modelMatchers: ["claude-opus-5-5", "opus", "gpt-6.1-sol", "gemini-4-neon"],
+    preferredEffort: "high",
+    modelMatchers: ["claude-opus-5-5", "claude-opus", "opus", "claude-fable-5-2", "fable"],
   },
 };
 
 const EFFORT_OPTION_IDS = new Set(["thinkingLevel", "reasoningEffort", "effort"]);
+const ALLOWED_EFFORTS: ReadonlyArray<RoleRouterEffort> = ["medium", "high"];
 
 function matchAdvertisedModel(
   models: ReadonlyArray<ServerProviderModel>,
@@ -92,7 +95,8 @@ function resolveEffortOption(
   if (ids.includes(preferredEffort)) {
     return { id: effortDescriptor.id, value: preferredEffort };
   }
-  for (const fallback of ["medium", "high", "low"]) {
+  // Never fall back to light/low/minimal/off or max/xhigh — only medium or high.
+  for (const fallback of ALLOWED_EFFORTS) {
     if (ids.includes(fallback)) {
       return { id: effortDescriptor.id, value: fallback };
     }
@@ -103,7 +107,7 @@ function resolveEffortOption(
 /**
  * Returns a catalog-validated role route when `role` is set and `requestedModel` is omitted;
  * otherwise returns `undefined` so the caller inherits the parent model.
- * shortcut: static rules can under-route hard stateful bugs or high-blast-radius tasks; add System-1 escalation once P3 Cloud rollout telemetry confirms under-routing rates.
+ * shortcut: static rules can under-route hard research or test briefs; add System-1 escalation once live rollout telemetry confirms under-routing rates.
  */
 export function resolveRoleSubagentRoute(input: {
   readonly role: OrchestratorMcpTaskRole | undefined;
