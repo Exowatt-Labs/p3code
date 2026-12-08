@@ -174,6 +174,9 @@ interface FakePi {
   readonly emit: (record: PiRpcRecord, chunkBytes?: number) => Effect.Effect<void>;
   readonly takeRequest: (type: string) => Effect.Effect<PiRpcRecord>;
   readonly queueEntries: (data: unknown) => void;
+  /** The next get_entries response is larger than the stdout record cap, like a 225 MB session. */
+  /** Full get_entries replies (no `since`) exceed the stdout record cap, like a huge session. */
+  readonly oversizeFullEntries: (leafId: string | null) => void;
   readonly queueMessages: (data: unknown) => void;
   readonly vetoNextSwitch: () => void;
   readonly queueState: (data: Record<string, unknown>) => void;
@@ -243,6 +246,7 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
   let deferredStateRequest: PiRpcRecord | undefined;
   let failState = false;
   let failThinking = false;
+  let oversizedLeaf: { readonly leafId: string | null } | null = null;
   let vetoSwitch = false;
   let vetoNewSession = false;
   let deferredLifecycle: string | undefined;
@@ -390,6 +394,25 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
           deferredStateRequest = record;
           continue;
         }
+        if (
+          record["type"] === "get_entries" &&
+          record["since"] === undefined &&
+          oversizedLeaf !== null
+        ) {
+          yield* Queue.offer(
+            stdout,
+            new TextEncoder().encode(
+              `{"id":"${String(record["id"])}","type":"response","command":"get_entries","success":true,"data":{"entries":[{"type":"message","id":"old","padding":"`,
+            ),
+          );
+          const chunk = new TextEncoder().encode("x".repeat(8 * 1024 * 1024));
+          for (let index = 0; index < 29; index++) yield* Queue.offer(stdout, chunk);
+          yield* Queue.offer(
+            stdout,
+            new TextEncoder().encode(`"}],"leafId":${JSON.stringify(oversizedLeaf.leafId)}}}\n`),
+          );
+          continue;
+        }
         if (record["type"] === deferredLifecycle) {
           deferredLifecycle = undefined;
           continue;
@@ -459,6 +482,9 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
     emit,
     takeRequest,
     queueEntries: (data) => entriesQueue.push(data),
+    oversizeFullEntries: (leafId) => {
+      oversizedLeaf = { leafId };
+    },
     queueMessages: (data) => messagesQueue.push(data),
     deferNextState: () => {
       deferState = true;
@@ -2217,6 +2243,210 @@ describe("PiAdapterV2", () => {
       assert.equal(args[args.indexOf("--fork") + 1], otherCwd.nativeThreadRef?.nativeId);
       assert.equal(lastSwitch(), forkFile);
       assert.equal(resumed.nativeThreadRef?.nativeId, forkFile);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  const resumableSession = Effect.fnUntraced(function* (
+    providerThread: OrchestrationV2ProviderThread,
+  ) {
+    const host = yield* ProviderHost.ProviderHost;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const file = `${yield* fileSystem.makeTempDirectoryScoped()}/big.jsonl`;
+    yield* fileSystem.writeFileString(
+      file,
+      `${JSON.stringify({ type: "session", version: 3, id: "s", cwd: host.paths.cwd })}\n{}\n`,
+    );
+    return {
+      ...providerThread,
+      nativeThreadRef: { driver: PI_PROVIDER, nativeId: file, strength: "strong" as const },
+    };
+  });
+
+  it.effect("resumes from get_state's leafId without listing every entry", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const session = yield* resumableSession(
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        }),
+      );
+      fake.queueState({ sessionFile: session.nativeThreadRef.nativeId, leafId: "aA" });
+      const before = fake.allRequests().length;
+      const resumed = yield* runtime.resumeThread({ providerThread: session });
+      // A full get_entries of a huge session is one stdout line over the record cap.
+      assert.deepEqual(
+        fake
+          .allRequests()
+          .slice(before)
+          .map((request) => request.type)
+          .filter((type) => type === "get_entries"),
+        [],
+      );
+
+      yield* startTurn(runtime, resumed, "default", [], "prompt B");
+      yield* fake.takeRequest("prompt");
+      fake.queueEntries({
+        entries: [
+          {
+            type: "message",
+            id: "uB",
+            parentId: "aA",
+            message: { role: "user", content: [{ type: "text", text: "prompt B" }] },
+          },
+          {
+            type: "message",
+            id: "aB",
+            parentId: "uB",
+            message: { role: "assistant", content: [] },
+          },
+        ],
+        leafId: "aB",
+      });
+      yield* fake.emit({ type: "response", command: "prompt", success: true });
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "agent_settled" });
+      const turn = yield* takeEvent(
+        (event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
+      );
+      assert.equal(
+        fake.allRequests().findLast((request) => request.type === "get_entries")?.since,
+        "aA",
+      );
+      assert.deepEqual(
+        turn.type === "provider_turn.updated" ? turn.providerTurn.nativeTurnRef : undefined,
+        { driver: PI_PROVIDER, nativeId: "uB", strength: "strong" },
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("resumes when an older Pi's baseline get_entries is too large to read", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const session = yield* resumableSession(
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        }),
+      );
+      // recordedIdleState has no leafId, so the adapter falls back to get_entries.
+      fake.queueState({ sessionFile: session.nativeThreadRef.nativeId });
+      fake.oversizeFullEntries("aA");
+      const resumed = yield* runtime.resumeThread({ providerThread: session });
+      assert.equal(resumed.nativeThreadRef?.nativeId, session.nativeThreadRef.nativeId);
+      assert.equal(fake.allRequests().at(-1)?.type, "get_entries");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("keeps strong turn refs and rewinds after an older Pi's oversized baseline", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const session = yield* resumableSession(
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        }),
+      );
+      // Older Pi: get_state has no leafId and every full listing is over the record cap.
+      fake.queueState({ sessionFile: session.nativeThreadRef.nativeId });
+      fake.oversizeFullEntries("aA");
+      const before = fake.allRequests().length;
+      const resumed = yield* runtime.resumeThread({ providerThread: session });
+      const runTurn = (name: string, parent: string, thread = resumed) =>
+        Effect.gen(function* () {
+          yield* startTurn(runtime, thread, "default", [], `prompt ${name}`);
+          yield* fake.takeRequest("prompt");
+          fake.queueEntries({
+            entries: [
+              {
+                type: "message",
+                id: `u${name}`,
+                parentId: parent,
+                message: { role: "user", content: [{ type: "text", text: `prompt ${name}` }] },
+              },
+              {
+                type: "message",
+                id: `a${name}`,
+                parentId: `u${name}`,
+                message: { role: "assistant", content: [] },
+              },
+            ],
+            leafId: `a${name}`,
+          });
+          yield* fake.emit({ type: "response", command: "prompt", success: true });
+          yield* fake.emit({ type: "agent_start" });
+          yield* fake.emit({ type: "agent_settled" });
+          const event = yield* takeEvent(
+            (candidate) =>
+              candidate.type === "provider_turn.updated" &&
+              candidate.providerTurn.status === "completed",
+          );
+          assert(event.type === "provider_turn.updated");
+          return event.providerTurn;
+        });
+      const turnB = yield* runTurn("B", "aA");
+      const turnC = yield* runTurn("C", "aB");
+      const listings = fake
+        .allRequests()
+        .slice(before)
+        .filter((request) => request.type === "get_entries")
+        .map((request) => request.since ?? "full");
+      assert.deepEqual(listings, ["full", "aA", "aB"]);
+      assert.deepEqual(turnB.nativeTurnRef, {
+        driver: PI_PROVIDER,
+        nativeId: "uB",
+        strength: "strong",
+      });
+      assert.deepEqual(turnC.nativeTurnRef, {
+        driver: PI_PROVIDER,
+        nativeId: "uC",
+        strength: "strong",
+      });
+
+      // The test's startTurn reuses one run ordinal; the app numbers turns in order.
+      const laterC = { ...turnC, ordinal: turnB.ordinal + 1 };
+      // The fork's leaf is the end of turn B; its full listing is over the cap too.
+      fake.oversizeFullEntries("aB");
+      const snapshot = yield* runtime.rollbackThread({
+        providerThread: resumed,
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("checkpoint-b"),
+          appRunOrdinal: 1,
+          providerTurn: turnB,
+        },
+        providerThreadTurns: [turnB, laterC],
+      });
+      assert.deepEqual(
+        fake
+          .allRequests()
+          .filter((request) => request.type === "fork")
+          .map((request) => request.entryId),
+        ["uC"],
+      );
+      assert.deepEqual(snapshot.providerThread.nativeConversationHeadRef, {
+        driver: PI_PROVIDER,
+        nativeId: "aB",
+        strength: "strong",
+      });
+      // The next turn lists entries since the fork's leaf, not the whole history again.
+      const turnD = yield* runTurn("D", "aB", snapshot.providerThread);
+      assert.equal(
+        fake.allRequests().findLast((request) => request.type === "get_entries")?.since,
+        "aB",
+      );
+      assert.deepEqual(turnD.nativeTurnRef, {
+        driver: PI_PROVIDER,
+        nativeId: "uD",
+        strength: "strong",
+      });
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -7461,7 +7691,10 @@ describe("PiRpc framing", () => {
       yield* push('{"type":"agent_');
       yield* push('start"}\r\n{"type":"agent_settled"}\nnot json\n{"type":"queue_update"}\n');
 
-      const head = '{"type":"must_not_emit","text":"';
+      const entries = yield* connection
+        .request({ type: "get_entries" })
+        .pipe(Effect.asVoid, Effect.flip, Effect.forkScoped({ startImmediately: true }));
+      const head = '{"id":"t3-0","type":"response","command":"get_entries","success":true,"data":"';
       yield* push(head);
       const chunk = new TextEncoder().encode("x".repeat(8 * 1024 * 1024));
       for (let index = 0; index < 32; index++) yield* Queue.offer(stdout, chunk);
@@ -7475,6 +7708,10 @@ describe("PiRpc framing", () => {
       const third = yield* Queue.take(connection.events);
       assert.equal(third["type"], "queue_update");
       assert.equal((yield* Queue.take(connection.events))["type"], "after_oversized");
+      // A dropped response fails its request at once instead of waiting out the timeout.
+      const error = yield* Fiber.join(entries);
+      assert.equal(error._tag, "PiRpcError");
+      assert.include(error.message, "get_entries failed: response too large");
       assert.lengthOf(warnings, 1);
       const [text, annotations] = warnings[0] ?? [];
       assert.equal(text, "Dropping oversized pi stdout record.");
@@ -7489,6 +7726,51 @@ describe("PiRpc framing", () => {
       ),
     );
   });
+});
+
+describe("PiRpc oversized events", () => {
+  it.effect("never takes a dropped event's nested tool output for a pending response", () =>
+    Effect.gen(function* () {
+      const stdout = yield* Queue.unbounded<Uint8Array>();
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(FAKE_PID),
+            exitCode: Effect.never,
+            isRunning: Effect.succeed(true),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.fromQueue(stdout),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        ),
+      );
+      const connection = yield* makePiRpcConnection({
+        command: "pi",
+        args: ["--mode", "rpc"],
+        cwd: undefined,
+        env: {},
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      const push = (text: string) =>
+        Queue.offer(stdout, new TextEncoder().encode(text)).pipe(Effect.asVoid);
+      const state = yield* connection
+        .request({ type: "get_state" })
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* push(
+        '{"type":"tool_execution_end","toolCallId":"c1","result":{"details":{"id":"t3-0","type":"response","command":"get_state","padding":"',
+      );
+      const chunk = new TextEncoder().encode("x".repeat(8 * 1024 * 1024));
+      for (let index = 0; index < 32; index++) yield* Queue.offer(stdout, chunk);
+      yield* push(
+        '"}}}\n{"id":"t3-0","type":"response","command":"get_state","success":true,"data":{"ok":true}}\n',
+      );
+      assert.deepEqual(yield* Fiber.join(state), { ok: true });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });
 
 describe("PiRpc early process exit", () => {
@@ -7536,6 +7818,57 @@ describe("PiRpc early process exit", () => {
       assert.isFalse((error.detail ?? "").includes("super-secret"));
       assert.isFalse(error.message.includes("API_KEY"));
       assert.isFalse(error.message.includes("super-secret"));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("PiRpc exit during an oversized reply", () => {
+  it.effect("rejects the request with the exit diagnosis, not as too large", () =>
+    Effect.gen(function* () {
+      const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+      const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(FAKE_PID),
+            exitCode: Deferred.await(exited),
+            isRunning: Effect.succeed(true),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.fromQueue(stdout),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        ),
+      );
+      const connection = yield* makePiRpcConnection({
+        command: "pi",
+        args: ["--mode", "rpc"],
+        cwd: undefined,
+        env: {},
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      const entries = yield* connection
+        .request({ type: "get_entries" })
+        .pipe(Effect.asVoid, Effect.flip, Effect.forkScoped({ startImmediately: true }));
+      yield* Queue.offer(
+        stdout,
+        new TextEncoder().encode(
+          '{"id":"t3-0","type":"response","command":"get_entries","success":true,"data":{"entries":[{"padding":"',
+        ),
+      );
+      const chunk = new TextEncoder().encode("x".repeat(8 * 1024 * 1024));
+      for (let index = 0; index < 29; index++) yield* Queue.offer(stdout, chunk);
+      // Pi dies before the reply's LF.
+      yield* Deferred.succeed(exited, ChildProcessSpawner.ExitCode(1));
+      yield* Queue.end(stdout);
+      const error = yield* Fiber.join(entries);
+      assert.equal(
+        error._tag === "PiRpcError" ? error.detail : error._tag,
+        "pi process exited with code 1",
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
