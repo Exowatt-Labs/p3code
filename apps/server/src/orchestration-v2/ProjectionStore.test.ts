@@ -4670,10 +4670,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       // Inline output in a group over the limit still keeps its row and shrinks the group.
       yield* setTool(851, 851, "t3-code.delegate_task");
       const shrunkWindow = yield* projectionStore.getThreadSnapshotWindow(threadId, {
-        rowLimit: sqlPageLimit,
+        rowLimit: THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT,
         userTurnLimit: 10,
         deferWork: true,
       });
+      assert.isTrue(
+        shrunkWindow.projection.visibleTurnItems.some(
+          (row) => row.item.ordinal === 851 && row.item.type === "dynamic_tool",
+        ),
+      );
       assert.isFalse(shrunkWindow.projection.visibleTurnItems.some((row) => row.item.deferredWork));
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'command_execution',
         payload_json = json_set(payload_json, '$.type', 'command_execution')
