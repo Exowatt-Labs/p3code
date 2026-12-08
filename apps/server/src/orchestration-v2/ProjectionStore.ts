@@ -3468,19 +3468,34 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                     )
                     AND (type IN ('run_interrupt_request', 'run_interrupt_result')
                       OR (type = 'error' AND status = 'failed' AND parent_item_id IS NULL))
-                ), work_segments AS (
+                ), work_rows AS (
                   SELECT item_rowid, ordinal, turn_item_id, run_id, type, attempt_id,
                     MAX(CASE WHEN type = 'user_message' THEN ordinal ELSE 0 END)
                       OVER (PARTITION BY run_id ORDER BY ordinal) AS segment,
                     CASE WHEN status = 'completed' AND (run_status = 'completed' OR attempt_status = 'superseded')
                       AND type IN ${sql.in(DEFERRED_WORK_ITEM_TYPES)}
-                      AND NOT (${inlineWorkOutput})
                       AND run_id NOT IN (SELECT run_id FROM blocked_runs)
                       THEN 1 ELSE 0 END AS can_defer
                   FROM eligible AS item
                   WHERE ${window.deferWork ? 1 : 0} = 1
                     AND ${boundary.latest === null ? 0 : 1} = 1
                     AND ordinal >= ${workStart}
+                ), foldable_segments AS (
+                  -- Inline output only shrinks a group, so only a segment over the limit without it
+                  -- reads payloads. Scanning every tool output since the boundary took seconds.
+                  SELECT run_id, segment, attempt_id FROM work_rows WHERE can_defer = 1
+                  GROUP BY run_id, segment, attempt_id HAVING COUNT(*) > ${THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT}
+                ), work_segments AS MATERIALIZED (
+                  -- Three readers use it; inlined, each would search the foldable payloads again.
+                  SELECT work.item_rowid, work.ordinal, work.turn_item_id, work.run_id, work.type,
+                    work.attempt_id, work.segment,
+                    CASE WHEN work.can_defer = 1 AND foldable.run_id IS NOT NULL THEN NOT EXISTS (
+                      SELECT 1 FROM orchestration_v2_projection_turn_items AS item
+                      WHERE item.rowid = work.item_rowid AND ${inlineWorkOutput}
+                    ) ELSE work.can_defer END AS can_defer
+                  FROM work_rows AS work LEFT JOIN foldable_segments AS foldable
+                    ON foldable.run_id = work.run_id AND foldable.segment = work.segment
+                    AND foldable.attempt_id IS work.attempt_id
                 ), deferred_work AS (
                   SELECT run_id, segment, attempt_id, MIN(ordinal) AS first_ordinal,
                     MAX(ordinal) AS last_ordinal, COUNT(*) AS item_count
