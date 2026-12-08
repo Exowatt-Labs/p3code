@@ -4652,7 +4652,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         return { window, markerScans };
       });
       const inline = yield* windowWithMarkerScans();
-      assert.isFalse(inline.window.projection.visibleTurnItems.some((row) => row.item.deferredWork));
+      assert.isFalse(
+        inline.window.projection.visibleTurnItems.some((row) => row.item.deferredWork),
+      );
       assert.strictEqual(inline.markerScans, 0);
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET run_id = ${sharedRunId},
         payload_json = json_set(payload_json, '$.runId', ${sharedRunId})
