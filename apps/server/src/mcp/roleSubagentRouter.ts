@@ -44,7 +44,7 @@ const DEFAULT_SYSTEM1_TIMEOUT_MS = 1_200;
 
 /** Tier-to-catalog matchers: hosted Qwen for cheap, Sonnet/Neon for balanced, Opus/Fable for strong (never OpenAI). */
 export const TIER_MODEL_MATCHERS: Readonly<Record<RoleRouterTier, ReadonlyArray<string>>> = {
-  cheap: ["exowatt/qwen4", "qwen4", "qwen-coder", "qwen"],
+  cheap: ["exowatt/qwen-coder", "qwen-coder", "exowatt/qwen4", "qwen4", "qwen"],
   balanced: ["claude-sonnet-5-5", "claude-sonnet", "sonnet", "gemini-4-neon"],
   strong: ["claude-opus-5-5", "claude-opus", "opus", "claude-fable-5-2", "fable"],
 };
