@@ -27,3 +27,4 @@ export {
   PHI_MCP_BROWSER_AUTH_ENV,
   PHI_MCP_CONFIG_ENV,
 } from "./server/mcpInjection.ts";
+export { T3_SUBAGENT_ROUTER_ENABLED_ENV } from "./server/mcpExtensionSource.ts";

@@ -134,6 +134,30 @@ describe("deriveHubAgents", () => {
     expect(agents[1]).toMatchObject({ status: "running", kind: "delegated", live: true });
   });
 
+  it("carries System-1 routing metadata onto Hub agent rows so the picked model is shown", () => {
+    const agents = deriveHubAgents({
+      threadId: parentId,
+      subagents: [
+        subagent("routed", {
+          model: "exowatt/qwen4",
+          routing: {
+            source: "system1",
+            tier: "cheap",
+            path: "single",
+            latencyMs: 175,
+            confidence: 0.91,
+          },
+        }),
+      ],
+      childThreads: [],
+    });
+    expect(agents[0]).toMatchObject({
+      id: "routed",
+      model: "exowatt/qwen4",
+      routing: { source: "system1", tier: "cheap", path: "single" },
+    });
+  });
+
   it("ignores subagents recorded on another thread", () => {
     expect(
       deriveHubAgents({

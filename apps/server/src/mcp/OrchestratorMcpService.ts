@@ -136,6 +136,7 @@ import {
   taskPrompt,
 } from "./delegatedTaskModes.ts";
 import {
+  parsePinnedDefaultModel,
   parseSubagentModelPolicy,
   readRoleSubagentRouterConfig,
   readSubagentModelPolicyEffect,
@@ -1608,13 +1609,12 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => true),
     );
     const routerConfig = readRoleSubagentRouterConfig({ settingsEnabled });
+    const isReceiptReplay = input.skipProjectEnablementFilter === true;
+    const isPhiDriver = provider.driver === "phi" || provider.driver === "pi";
     // Only apply Phi's subagent policy when targeting a Phi/Pi provider instance!
     // (Codex / Claude instances are not governed by ~/.pi/agent/settings.json.)
     const subagentPolicy =
-      routerConfig.enabled &&
-      requestedModel === undefined &&
-      input.task !== undefined &&
-      (provider.driver === "phi" || provider.driver === "pi")
+      !isReceiptReplay && requestedModel === undefined && input.task !== undefined && isPhiDriver
         ? yield* Option.isSome(fileSystem) && Option.isSome(pathService)
             ? readSubagentModelPolicyEffect().pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem.value),
@@ -1622,11 +1622,25 @@ const make = Effect.gen(function* () {
               )
             : Effect.succeed(parseSubagentModelPolicy(undefined))
         : undefined;
+    // If the user pinned `subagents.models.default` / `PHI_SUBAGENT_MODEL_DEFAULT`, honour that
+    // pinned model directly (when advertised by the provider) instead of routing or overriding it.
+    const pinnedDefault =
+      subagentPolicy?.defaultModel !== undefined
+        ? parsePinnedDefaultModel(subagentPolicy.defaultModel)
+        : undefined;
+    const pinnedDefaultModel =
+      pinnedDefault !== undefined && advertisedModel(provider, pinnedDefault.model) !== undefined
+        ? (advertisedModel(provider, pinnedDefault.model)?.slug ?? pinnedDefault.model)
+        : undefined;
     // exowatt: ON by default for unpinned delegated tasks unless turned off via ServerSettings
     // (`exowattSubagentRouterEnabled: false`) or `P3_ROLE_SUBAGENT_ROUTER=0`. Explicit `target.model`,
     // subagent pins, and allow-lists always win; router outage/slow/unsure falls back to `baselineModel`.
     const roleRoute =
-      routerConfig.enabled && requestedModel === undefined && input.task !== undefined
+      routerConfig.enabled &&
+      !isReceiptReplay &&
+      requestedModel === undefined &&
+      pinnedDefaultModel === undefined &&
+      input.task !== undefined
         ? yield* Effect.promise(() =>
             resolveSystem1SubagentRoute({
               task: input.task!,
@@ -1641,7 +1655,7 @@ const make = Effect.gen(function* () {
             }),
           )
         : undefined;
-    const model = requestedModel ?? roleRoute?.model ?? baselineModel;
+    const model = requestedModel ?? pinnedDefaultModel ?? roleRoute?.model ?? baselineModel;
     if (model === undefined) {
       return yield* failure(
         "model_unavailable",

@@ -21,6 +21,7 @@ import {
   makePiAdapterV2,
   piRecordField,
   piRecordString,
+  T3_SUBAGENT_ROUTER_ENABLED_ENV,
   type PiAdapterV2DriverEnv,
   type PiAdapterV2Flavor,
   type PiAdapterV2SessionHookContext,
@@ -245,7 +246,7 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
         ? Effect.succeed({})
         : serverSettings.value.getSettings.pipe(
             Effect.map((settings) => ({
-              T3_SUBAGENT_ROUTER_ENABLED: settings.exowattSubagentRouterEnabled ? "1" : "0",
+              [T3_SUBAGENT_ROUTER_ENABLED_ENV]: settings.exowattSubagentRouterEnabled ? "1" : "0",
             })),
             Effect.orElseSucceed(() => ({})),
           );

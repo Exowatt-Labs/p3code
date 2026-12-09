@@ -375,7 +375,7 @@ function ChatSection() {
   );
 }
 
-/** Experimental P3 features, each off by default (except the default-ON subagent router); mounted in Settings › Labs. */
+/** Experimental P3 features mounted in Settings › Labs. */
 export function ExowattExperimentalSection() {
   const threadSignals = usePrimarySettings((settings) => settings.exowattThreadSignals);
   const subagentRouterEnabled = usePrimarySettings(
@@ -386,7 +386,7 @@ export function ExowattExperimentalSection() {
     <SettingsSection id="exowatt-experimental" title="Experimental">
       <SettingsRow
         {...searchableSetting("exowatt-subagent-router")}
-        description="Automatically pick models for unpinned subagents via the System-1 router. Never changes your own thread model or explicit pins; turn off to inherit the parent model."
+        description="Pick unpinned subagent models via our internal System-1 router (sends task text). Never changes your thread model or pins; turn off to inherit parent."
         control={
           <Switch
             aria-label="Automatic subagent model routing"
