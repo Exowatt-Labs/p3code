@@ -13,7 +13,29 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
-import { crossProvider, providerDimensions } from "./ProviderDimensions.ts";
+import { catalogModelLabel, crossProvider, providerDimensions } from "./ProviderDimensions.ts";
+
+// Built-in Exowatt gateway models routed by System-1 that aren't in the vendor manifest.
+const APPROVED_ROUTER_MODELS: ReadonlySet<string> = new Set([
+  "exowatt/qwen4",
+  "qwen4",
+  "exowatt-1m/claude-opus-5-5",
+  "exowatt-1m/claude-fable-5-2",
+  "exowatt-1m/claude-sonnet-5-5",
+  "exowatt/gemini-4-neon",
+]);
+
+function safeTelemetryModel(
+  providers: ReadonlyArray<Parameters<typeof catalogModelLabel>[0][number]>,
+  model: string | null | undefined,
+): string | undefined {
+  if (!model) return undefined;
+  const trimmed = model.trim();
+  if (!trimmed) return undefined;
+  const fromCatalog = catalogModelLabel(providers, trimmed);
+  if (fromCatalog !== undefined) return fromCatalog;
+  return APPROVED_ROUTER_MODELS.has(trimmed.toLowerCase()) ? trimmed.toLowerCase() : undefined;
+}
 
 type SubagentEvent = Extract<OrchestrationV2DomainEvent, { readonly type: "subagent.updated" }>;
 
@@ -35,7 +57,8 @@ const make = Effect.gen(function* () {
   const onSubagent = Effect.fnUntraced(
     function* (event: SubagentEvent) {
       const task = event.payload;
-      if (task.origin !== "app_owned" || !FINAL_STATUSES.has(task.status)) return;
+      if (!FINAL_STATUSES.has(task.status)) return;
+      if (task.origin !== "app_owned" && task.routing === undefined) return;
       if (reported.has(task.id)) return;
       const parent = yield* orchestrator.getThreadShell(task.threadId);
       const providers = yield* registry.getProviders;
@@ -59,16 +82,27 @@ const make = Effect.gen(function* () {
               ),
             )
           : undefined;
-      yield* analytics.record("mcp.delegated_task.finished", {
+      const safeTargetModel = child.model ?? safeTelemetryModel(providers, task.model);
+      const safeBaselineModel =
+        task.routing?.baselineModel === undefined
+          ? undefined
+          : (providerDimensions(providers, {
+              instanceId: task.providerInstanceId,
+              model: task.routing.baselineModel,
+            }).model ?? safeTelemetryModel(providers, task.routing.baselineModel));
+      const eventName =
+        task.origin === "app_owned" ? "mcp.delegated_task.finished" : "subagent.routed.finished";
+      yield* analytics.record(eventName, {
         status: task.status,
+        origin: task.origin,
         callerProvider: parentDimensions.provider,
         ...(parentDimensions.model === undefined ? {} : { callerModel: parentDimensions.model }),
         targetProvider: child.provider,
-        ...(child.model === undefined ? {} : { targetModel: child.model }),
+        ...(safeTargetModel === undefined ? {} : { targetModel: safeTargetModel }),
         ...(cross === undefined ? {} : { crossProvider: cross }),
         ...(task.completionWake === undefined ? {} : { completionWake: task.completionWake }),
         ...(durationSeconds === undefined ? {} : { durationSeconds }),
-        // Privacy-clean router decision + outcome + timing + rare-class replay tags (no prompt/file/name).
+        // Privacy-clean router decision + outcome + timing + closed-enum rare-class tags (no prompt/file/name/custom aliases).
         ...(task.routing === undefined
           ? {}
           : {
@@ -81,9 +115,9 @@ const make = Effect.gen(function* () {
               ...(task.routing.confidence === undefined
                 ? {}
                 : { routerConfidence: task.routing.confidence }),
-              ...(task.routing.baselineModel === undefined
+              ...(safeBaselineModel === undefined
                 ? {}
-                : { routerBaselineModel: task.routing.baselineModel }),
+                : { routerBaselineModel: safeBaselineModel }),
               ...(task.routing.rareClassTags === undefined ||
               task.routing.rareClassTags.length === 0
                 ? {}

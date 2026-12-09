@@ -8,6 +8,7 @@ import {
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
 import * as Predicate from "effect/Predicate";
 import {
+  OrchestrationV2SubagentRouting,
   ProviderDriverKind,
   type ChatAttachment,
   type ModelSelection,
@@ -93,6 +94,8 @@ import {
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
+
+const decodeSubagentRoutingOption = Schema.decodeUnknownOption(OrchestrationV2SubagentRouting);
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
 const PI_DRIVER_KIND = PI_PROVIDER;
@@ -916,6 +919,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           name: string;
           task: string;
           model: string | null;
+          routing?: OrchestrationV2Subagent["routing"];
           startedAt: DateTime.Utc;
           /** First observed completion time, kept when later receipts omit `endedAt`. */
           completedAt: DateTime.Utc | null;
@@ -2167,11 +2171,15 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             recordString(run, "model") ??
             existing?.model ??
             null;
+          const decodedRouting = Option.getOrUndefined(decodeSubagentRoutingOption(run["routing"]));
+          const routing = decodedRouting ?? existing?.routing;
           const signature = [
             status,
             name,
             task,
             model,
+            routing?.source,
+            routing?.tier,
             progress,
             resultText,
             recordNumber(run, "startedAt"),
@@ -2208,6 +2216,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             name,
             task,
             model,
+            ...(routing === undefined ? {} : { routing }),
             startedAt,
             completedAt,
             status,
@@ -2246,6 +2255,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               prompt: task,
               title: name,
               model,
+              ...(routing === undefined ? {} : { routing }),
               status,
               ...(progress === undefined ? {} : { progress }),
               result: resultText,

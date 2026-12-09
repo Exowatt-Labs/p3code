@@ -4715,9 +4715,9 @@ describe("OrchestratorMcpService provider resolution", () => {
             return prev;
           });
 
-        // 1. Off-switch: exowattSubagentRouterEnabled: false -> inherits parent model (never routes).
+        // 1. Off-switch: exowattSubagentRouterEnabled: false MUST disable routing even when P3_ROLE_SUBAGENT_ROUTER=1!
         yield* Effect.acquireUseRelease(
-          setEnv("0", "off"),
+          setEnv("1", "off"),
           () =>
             Effect.gen(function* () {
               const service = yield* OrchestratorMcpService.OrchestratorMcpService;

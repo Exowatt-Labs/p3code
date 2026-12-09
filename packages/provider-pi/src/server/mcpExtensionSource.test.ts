@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Pi extensions run outside Effect; these tests exercise their native filesystem boundary.
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
@@ -785,6 +786,219 @@ describe("Pi skill references", () => {
       assert.include(notices[0] ?? "", "Could not load skill missing");
     } finally {
       await NodeFSP.rm(directory, { recursive: true });
+    }
+  });
+});
+
+describe("Pi T3 extension native subagent System-1 routing", () => {
+  const loadExtension = async (
+    env: Record<string, string | undefined>,
+    fetchImpl: typeof fetch,
+  ) => {
+    const handlers = new Map<string, (...args: any[]) => any>();
+    const eventListeners = new Map<string, (data: unknown) => void>();
+    const widgets: Array<{ key: string; lines: string[] }> = [];
+    const source = NodeModule.stripTypeScriptTypes(
+      PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+        "export default async function",
+        "async function",
+      ),
+    );
+    await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+      process: { env, argv: [] },
+      NodeFS,
+      NodeFSP,
+      NodeOs: NodeOS,
+      NodePath,
+      fetch: fetchImpl,
+      AbortSignal,
+      setTimeout,
+      clearTimeout,
+      stripFrontmatter: (content: string) => content,
+      pi: {
+        on: (name: string, fn: (...args: any[]) => any) => handlers.set(name, fn),
+        registerTool: () => {},
+        registerCommand: () => {},
+        getActiveTools: () => [],
+        getAllTools: () => [],
+        getCommands: () => [],
+        setActiveTools: () => {},
+        appendEntry: () => {},
+        events: {
+          on: (name: string, fn: (data: unknown) => void) => eventListeners.set(name, fn),
+        },
+      },
+    });
+    return {
+      handlers,
+      eventListeners,
+      widgets,
+      cleanup: () => {},
+      makeCtx: (
+        availableModels: ReadonlyArray<{ provider: string; id: string; name?: string }>,
+      ) => ({
+        cwd: "/tmp/p3code",
+        model: { provider: "exowatt-1m", id: "claude-opus-5-5" },
+        modelRegistry: { getAvailable: () => availableModels },
+        ui: {
+          confirm: async () => true,
+          notify: () => {},
+          setWidget: (key: string, lines: string[]) => widgets.push({ key, lines }),
+        },
+      }),
+    };
+  };
+
+  it("routes unpinned native subagents only to registry-verified allowed models and attaches routing metadata to live feed", async () => {
+    const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-s1-ext-"));
+    try {
+      await NodeFSP.writeFile(
+        NodePath.join(tmpDir, "settings.json"),
+        JSON.stringify({
+          subagents: { models: { allow: ["exowatt/qwen4", "exowatt-1m/claude-opus-*"] } },
+        }),
+      );
+      const fakeFetch: typeof fetch = async (input) => {
+        if (String(input).endsWith("/v1/judge")) {
+          return new Response(
+            JSON.stringify({
+              model: "p3-router-s1-r1",
+              tier: "cheap",
+              effort: "high",
+              path: "single",
+              confidence: 0.91,
+              min_confidence: 0.78,
+              rare_class_tags: ["multi_file_linked"],
+              latency_ms: 170,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        throw new Error("MCP connect skipped in unit test");
+      };
+      const ext = await loadExtension(
+        {
+          T3_MCP_URL: "http://127.0.0.1:1/mcp",
+          T3_MCP_BEARER_TOKEN: "test-token",
+          T3_PI_RUNTIME_MODE: "full-access",
+          P3_ROLE_SUBAGENT_ROUTER: "1",
+          P3_SYSTEM1_ROUTER_URL: "https://router-s1.dev.exowatt.com",
+          PI_CODING_AGENT_DIR: tmpDir,
+        },
+        fakeFetch,
+      );
+      try {
+        const ctx = ext.makeCtx([
+          { provider: "exowatt", id: "qwen4", name: "Qwen 4" },
+          { provider: "exowatt-1m", id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        ]);
+        await ext.handlers.get("session_start")?.({}, ctx);
+
+        const input: Record<string, unknown> = {
+          name: "audit-callers",
+          task: "Find all callers of resolveTarget.",
+        };
+        await ext.handlers.get("tool_call")?.({ toolName: "subagent", input }, ctx);
+        assert.equal(input.model, "exowatt/qwen4:high");
+
+        // Emitting phi:subagents end flushes the routing metadata on the widget line for PiAdapterV2!
+        ext.eventListeners.get("phi:subagents")?.({
+          type: "end",
+          run: {
+            runId: "r-1",
+            name: "audit-callers",
+            task: input.task,
+            model: "exowatt/qwen4",
+            status: "done",
+          },
+        });
+        assert.isAtLeast(ext.widgets.length, 1);
+        const line = ext.widgets.at(-1)!.lines[0]!;
+        assert.include(line, '"routing":{"source":"system1","tier":"cheap","path":"single"');
+      } finally {
+        ext.cleanup();
+      }
+    } finally {
+      await NodeFSP.rm(tmpDir, { recursive: true });
+    }
+  });
+
+  it("fails open when model is missing from registry, when off-switch is set, or when router is down", async () => {
+    const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-s1-failopen-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(tmpDir, "settings.json"), JSON.stringify({}));
+      const okFetch: typeof fetch = async () =>
+        new Response(
+          JSON.stringify({
+            model: "p3-router-s1-r1",
+            tier: "cheap",
+            effort: "high",
+            path: "single",
+            confidence: 0.95,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+
+      // 1. Missing qwen4 in modelRegistry -> leaves input.model unset (fail-open, never errors).
+      const extMissing = await loadExtension(
+        {
+          T3_PI_RUNTIME_MODE: "full-access",
+          P3_ROLE_SUBAGENT_ROUTER: "1",
+          PI_CODING_AGENT_DIR: tmpDir,
+        },
+        okFetch,
+      );
+      try {
+        const ctxNoQwen = extMissing.makeCtx([
+          { provider: "exowatt-1m", id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        ]);
+        const input: Record<string, unknown> = { name: "audit-no-qwen", task: "Find callers." };
+        await extMissing.handlers.get("tool_call")?.({ toolName: "subagent", input }, ctxNoQwen);
+        assert.isUndefined(input.model);
+      } finally {
+        extMissing.cleanup();
+      }
+
+      // 2. ServerSettings off-switch (`T3_SUBAGENT_ROUTER_ENABLED=0`) wins even if env flag is 1!
+      const extOff = await loadExtension(
+        {
+          T3_PI_RUNTIME_MODE: "full-access",
+          T3_SUBAGENT_ROUTER_ENABLED: "0",
+          P3_ROLE_SUBAGENT_ROUTER: "1",
+          PI_CODING_AGENT_DIR: tmpDir,
+        },
+        okFetch,
+      );
+      try {
+        const ctx = extOff.makeCtx([{ provider: "exowatt", id: "qwen4", name: "Qwen 4" }]);
+        const input: Record<string, unknown> = { name: "off-switch-test", task: "Find callers." };
+        await extOff.handlers.get("tool_call")?.({ toolName: "subagent", input }, ctx);
+        assert.isUndefined(input.model);
+      } finally {
+        extOff.cleanup();
+      }
+
+      // 3. Router outage (fetch throws) -> leaves input.model unset cleanly.
+      const extDown = await loadExtension(
+        {
+          T3_PI_RUNTIME_MODE: "full-access",
+          P3_ROLE_SUBAGENT_ROUTER: "1",
+          PI_CODING_AGENT_DIR: tmpDir,
+        },
+        async () => {
+          throw new Error("ECONNREFUSED");
+        },
+      );
+      try {
+        const ctx = extDown.makeCtx([{ provider: "exowatt", id: "qwen4", name: "Qwen 4" }]);
+        const input: Record<string, unknown> = { name: "outage-test", task: "Find callers." };
+        await extDown.handlers.get("tool_call")?.({ toolName: "subagent", input }, ctx);
+        assert.isUndefined(input.model);
+      } finally {
+        extDown.cleanup();
+      }
+    } finally {
+      await NodeFSP.rm(tmpDir, { recursive: true });
     }
   });
 });

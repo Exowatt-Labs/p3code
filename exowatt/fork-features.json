@@ -444,6 +444,29 @@
         }
       ],
       "pr": "#384"
+    },
+    {
+      "id": "subagent-system1-router",
+      "title": "Default-ON System-1 coding router for subagent & delegated-task orchestration with Labs off-switch and row visibility",
+      "pr": "#381",
+      "anchors": [
+        {
+          "file": "apps/server/src/mcp/OrchestratorMcpService.ts",
+          "contains": ["resolveSystem1SubagentRoute", "exowattSubagentRouterEnabled"]
+        },
+        {
+          "file": "packages/provider-pi/src/server/mcpExtensionSource.ts",
+          "contains": ["T3_SUBAGENT_ROUTER_ENABLED_ENV", "matchAvailableRegistryModel"]
+        },
+        {
+          "file": "apps/web/src/components/exowatt-customize/ExowattAppearanceSections.tsx",
+          "contains": ["exowatt-subagent-router", "exowattSubagentRouterEnabled"]
+        },
+        {
+          "file": "apps/web/src/components/chat/V2LifecycleRow.tsx",
+          "contains": ["data-subagent-router-pick"]
+        }
+      ]
     }
   ],
   "retired": [

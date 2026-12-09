@@ -922,19 +922,26 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
+export const OrchestrationV2SubagentRoutingTag = Schema.Literals([
+  "stateful_root_cause",
+  "multi_file_linked",
+  "blast_radius_high",
+]);
+export type OrchestrationV2SubagentRoutingTag = typeof OrchestrationV2SubagentRoutingTag.Type;
+
 export const OrchestrationV2SubagentRouting = Schema.Struct({
   /** Which mechanism selected the model (`system1` judgment model or `role_rule` fallback). */
   source: Schema.Literals(["system1", "role_rule"]),
   /** Model tier picked by the router (`cheap` -> Qwen4, `balanced` -> Sonnet, `strong` -> Opus/Fable). */
   tier: Schema.Literals(["cheap", "balanced", "strong"]),
-  /** Execution path picked by the router (`cascade` only when fast deterministic checks exist). */
+  /** Execution path picked by the router (`single` only until Cascade executor ships). */
   path: Schema.Literals(["single", "cascade"]),
   /** System-1 inference latency in milliseconds when `source === "system1"`. */
   latencyMs: Schema.optional(NonNegativeInt),
   /** Calibrated router confidence in [0, 1] when `source === "system1"`. */
   confidence: Schema.optional(Schema.Number),
-  /** Rare-class tags (`stateful_root_cause`, `multi_file_linked`, `blast_radius_high`) for offline replay. */
-  rareClassTags: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  /** Closed enum of rare-class tags for offline replay telemetry (never free-form strings). */
+  rareClassTags: Schema.optional(Schema.Array(OrchestrationV2SubagentRoutingTag)),
   /** Model the child would have used before routing, for privacy-clean counterfactual telemetry. */
   baselineModel: Schema.optional(TrimmedNonEmptyString),
 });

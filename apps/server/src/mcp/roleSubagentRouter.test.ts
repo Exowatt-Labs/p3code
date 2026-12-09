@@ -7,6 +7,8 @@ import {
   isModelAllowedBySubagentPolicy,
   isRoleSubagentRouterEnabled,
   MIN_SYSTEM1_CONFIDENCE,
+  parsePinnedDefaultModel,
+  parseSubagentModelPolicy,
   readRoleSubagentRouterConfig,
   resolveRoleSubagentRoute,
   resolveSystem1SubagentRoute,
@@ -111,9 +113,13 @@ describe("roleSubagentRouter", () => {
     });
     assert.isUndefined(pinnedDefault);
     assert.isFalse(called);
+    assert.deepEqual(parsePinnedDefaultModel("exowatt-1m/claude-opus-5-5:high"), {
+      model: "exowatt-1m/claude-opus-5-5",
+      effort: "high",
+    });
   });
 
-  it("respects subagent model allow-lists (including globs and effort restrictions)", async () => {
+  it("respects subagent model allow-lists (including globs, level pins, and settings parsing)", async () => {
     assert.isTrue(isModelAllowedBySubagentPolicy("exowatt/qwen4", "high", ["exowatt/*"]));
     assert.isFalse(
       isModelAllowedBySubagentPolicy("exowatt/qwen4", "high", ["exowatt-1m/claude-opus-*"]),
@@ -128,9 +134,23 @@ describe("roleSubagentRouter", () => {
         "exowatt-1m/claude-opus-*:medium",
       ]),
     );
+    assert.isFalse(
+      isModelAllowedBySubagentPolicy("exowatt-1m/claude-opus-5-5", undefined, [
+        "exowatt-1m/claude-opus-*:medium",
+      ]),
+    );
+    assert.deepEqual(
+      parseSubagentModelPolicy(
+        JSON.stringify({
+          subagents: {
+            models: { default: "exowatt-1m/claude-fable-5-2:high", allow: ["exowatt/qwen4"] },
+          },
+        }),
+        {},
+      ),
+      { defaultModel: "exowatt-1m/claude-fable-5-2:high", allow: ["exowatt/qwen4"] },
+    );
 
-    // If System-1 picks cheap (`exowatt/qwen4`), but the user's allow-list only allows Opus,
-    // the router must not override with a disallowed model (returns undefined -> baseline inherits).
     const fakeFetch: typeof fetch = async () =>
       new Response(
         JSON.stringify({
@@ -165,23 +185,39 @@ describe("roleSubagentRouter", () => {
     assert.deepEqual(decision?.optionSelection, { id: "thinkingLevel", value: "high" });
   });
 
-  it("never emits light/low or max/xhigh reasoning effort even if medium/high are unavailable", () => {
-    const mediumOnlyCatalog = [makeModel("exowatt/qwen4", "Qwen 4", ["low", "medium", "max"])];
-    const decision = resolveRoleSubagentRoute({
-      role: "research",
-      requestedModel: undefined,
-      advertisedModels: mediumOnlyCatalog,
-    });
-    assert.equal(decision?.model, "exowatt/qwen4");
-    assert.deepEqual(decision?.optionSelection, { id: "thinkingLevel", value: "medium" });
+  it("never emits light/low or max/xhigh reasoning effort and refuses cheap research if high is unavailable", () => {
+    const mediumOnlyQwen = [makeModel("exowatt/qwen4", "Qwen 4", ["low", "medium", "max"])];
+    // Qwen4 research must stay on `high` effort (never drop to medium/low).
+    assert.isUndefined(
+      resolveRoleSubagentRoute({
+        role: "research",
+        requestedModel: undefined,
+        advertisedModels: mediumOnlyQwen,
+      }),
+    );
 
-    const extremeOnlyCatalog = [makeModel("exowatt/qwen4", "Qwen 4", ["low", "max", "xhigh"])];
-    const extremeDecision = resolveRoleSubagentRoute({
-      role: "research",
+    const mediumOnlySonnet = [
+      makeModel("exowatt-1m/claude-sonnet-5-5", "Sonnet 5.5", ["low", "medium", "max"]),
+    ];
+    const sonnetDecision = resolveRoleSubagentRoute({
+      role: "test",
       requestedModel: undefined,
-      advertisedModels: extremeOnlyCatalog,
+      advertisedModels: mediumOnlySonnet,
     });
-    assert.isUndefined(extremeDecision?.optionSelection);
+    assert.equal(sonnetDecision?.model, "exowatt-1m/claude-sonnet-5-5");
+    assert.deepEqual(sonnetDecision?.optionSelection, { id: "thinkingLevel", value: "medium" });
+
+    // A model advertising only low/max/xhigh (neither medium nor high) is declined cleanly.
+    const extremeOnlyCatalog = [
+      makeModel("exowatt-1m/claude-sonnet-5-5", "Sonnet 5.5", ["low", "max", "xhigh"]),
+    ];
+    assert.isUndefined(
+      resolveRoleSubagentRoute({
+        role: "test",
+        requestedModel: undefined,
+        advertisedModels: extremeOnlyCatalog,
+      }),
+    );
   });
 
   it("uses System-1 judgment model response to escalate risky research and builds privacy-clean routing metadata", async () => {
@@ -196,7 +232,7 @@ describe("roleSubagentRouter", () => {
           path: "cascade",
           confidence: 0.88,
           min_confidence: 0.72,
-          rare_class_tags: ["blast_radius_high", "stateful_root_cause"],
+          rare_class_tags: ["blast_radius_high", "stateful_root_cause", "unapproved_freeform_tag"],
           reasons: ["s1_escalate_blast_radius=0.80"],
           latency_ms: 175.4,
         }),
@@ -220,7 +256,7 @@ describe("roleSubagentRouter", () => {
       tier: "strong",
       model: "exowatt-1m/claude-opus-5-5",
       effort: "high",
-      path: "cascade",
+      path: "single",
       optionSelection: { id: "thinkingLevel", value: "high" },
       source: "system1",
       confidence: 0.88,
@@ -234,7 +270,7 @@ describe("roleSubagentRouter", () => {
     assert.deepEqual(meta, {
       source: "system1",
       tier: "strong",
-      path: "cascade",
+      path: "single",
       latencyMs: 175,
       confidence: 0.88,
       rareClassTags: ["blast_radius_high", "stateful_root_cause"],
@@ -242,7 +278,7 @@ describe("roleSubagentRouter", () => {
     });
   });
 
-  it("fails open to pre-router baseline (returns undefined) when System-1 is down, errors, or unsure", async () => {
+  it("fails open when System-1 is down, errors, reports an unapproved model, or is unsure", async () => {
     const downFetch: typeof fetch = async () => {
       throw new Error("ECONNREFUSED");
     };
@@ -269,6 +305,28 @@ describe("roleSubagentRouter", () => {
       }),
     );
 
+    const wrongModelFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          model: "untested-router-v99",
+          tier: "cheap",
+          effort: "high",
+          path: "single",
+          confidence: 0.99,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    assert.isUndefined(
+      await resolveSystem1SubagentRoute({
+        task: "Find callers.",
+        role: "research",
+        requestedModel: undefined,
+        advertisedModels: EXOWATT_CATALOG,
+        endpointUrl: "https://router-s1.dev.exowatt.com",
+        fetchImpl: wrongModelFetch,
+      }),
+    );
+
     const unsureFetch: typeof fetch = async () =>
       new Response(
         JSON.stringify({
@@ -292,22 +350,21 @@ describe("roleSubagentRouter", () => {
     );
   });
 
-  it("is ON by default in production and respects the off-switch in ServerSettings or env", () => {
-    // Non-test env defaults to ON with DEFAULT_SYSTEM1_ROUTER_URL.
+  it("is ON by default in production and either explicit off-switch (ServerSettings OR env) wins", () => {
     const defaultProd = readRoleSubagentRouterConfig({ env: {}, settingsEnabled: true });
     assert.isTrue(defaultProd.enabled);
     assert.equal(defaultProd.system1Url, DEFAULT_SYSTEM1_ROUTER_URL);
 
-    // ServerSettings off-switch disables it.
+    // ServerSettings off-switch disables routing even when env sets P3_ROLE_SUBAGENT_ROUTER=1.
     assert.isFalse(isRoleSubagentRouterEnabled({}, false));
-    // Env kill-switch overrides settingsEnabled=true.
+    assert.isFalse(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "1" }, false));
+    // Env kill-switch disables routing even when ServerSettings is true.
     assert.isFalse(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "0" }, true));
     assert.isFalse(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "off" }, true));
-    // Explicit P3_ROLE_SUBAGENT_ROUTER=1 enables even inside test harness.
+    // Explicit P3_ROLE_SUBAGENT_ROUTER=1 enables inside test harness when settingsEnabled=true.
     assert.isTrue(
       isRoleSubagentRouterEnabled({ VITEST: "true", P3_ROLE_SUBAGENT_ROUTER: "1" }, true),
     );
-    // Unrelated vitest runs stay offline by default unless opted in.
     assert.isFalse(isRoleSubagentRouterEnabled({ VITEST: "true" }, true));
 
     assert.isUndefined(
