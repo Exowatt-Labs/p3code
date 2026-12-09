@@ -223,7 +223,10 @@ const decodeFeaturedModelsWire = Schema.decodeUnknownOption(Schema.Array(Schema.
 
 /** Malformed optional featured metadata is ignored instead of rejecting the bootstrap. */
 export function decodeFeaturedModels(raw: unknown): ReadonlyArray<string> | null {
-  return Option.getOrNull(decodeFeaturedModelsWire(raw));
+  const featured = Option.getOrNull(decodeFeaturedModelsWire(raw));
+  if (featured === null) return null;
+  const slugs = featured.map((slug) => slug.trim());
+  return slugs.some((slug) => slug.length === 0) ? null : slugs;
 }
 
 /** exowatt: the featured Phi models `allowed` lists (all of them when null), in their order. */

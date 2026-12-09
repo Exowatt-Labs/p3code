@@ -163,12 +163,16 @@ describe("Phi model policy", () => {
     assert.equal(new Set(keys).size, 6);
     assert.equal(phiModelLimitKey(withPicker(null)), phiModelLimitKey(withPicker(null)));
     // Missing discovery metadata does not drop an allowed model from a partial inventory.
-    const partial = filterPhiModels([model("exowatt/opus")], policy, undefined);
+    const partial = filterPhiModels([model("exowatt/opus")], policy, undefined, new Set());
     assert.deepEqual(slugs(partial), ["exowatt/sonnet", "exowatt/opus"]);
     assert.equal(partial[0]?.subProvider, "exowatt");
+    assert.equal(partial[0]?.name, "exowatt/sonnet");
+    assert.deepEqual(partial[0]?.capabilities, { optionDescriptors: [] });
+    assert.equal(partial[0]?.supportsTextGeneration, false);
     assert.equal(partial[1]?.name, "exowatt/opus");
     assert.equal(partial[1]?.capabilities, null);
-    assert.equal(partial[0]?.supportsTextGeneration, false);
+    const unknownTextGeneration = filterPhiModels([model("exowatt/opus")], policy, undefined);
+    assert.isUndefined(unknownTextGeneration[0]?.supportsTextGeneration);
     // Nothing Phi listed is allowed: the allowed models are offered as they are.
     const offered = filterPhiModels([model("default")], policy, undefined);
     assert.deepEqual(slugs(offered), ["exowatt/sonnet", "exowatt/opus"]);
@@ -288,7 +292,7 @@ describe("Phi model policy", () => {
     assert.isUndefined(level("default"));
     assert.isUndefined(level("other/kimi"));
     // Policy-only rows are picker placeholders, not discovery metadata for turns to clamp with.
-    const policyOnlyModels = selectPhiModels([model("default")], summary, undefined);
+    const policyOnlyModels = selectPhiModels([model("default")], summary, undefined, new Set());
     assert.equal(
       policyOnlyModels.find((entry) => entry.slug === "exowatt/opus")?.supportsTextGeneration,
       false,

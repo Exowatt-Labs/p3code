@@ -12,7 +12,12 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { checkPiProviderStatus, MINIMUM_PI_VERSION, PI_PROVIDER_FLAVOR } from "./status.ts";
+import {
+  checkPiProviderStatus,
+  MINIMUM_PI_VERSION,
+  PI_PROVIDER_FLAVOR,
+  type PiProviderFlavor,
+} from "./status.ts";
 
 const encoder = new TextEncoder();
 const decodeRpcRequest = Schema.decodeSync(
@@ -331,7 +336,15 @@ describe("PiProvider", () => {
         },
         { models: [{ provider: "anthropic", id: "claude-sonnet-4" }] },
       );
-      const snapshot = yield* checkPiProviderStatus(settings).pipe(
+      let textGenerationModelSlugs: ReadonlySet<string> | undefined;
+      const flavor: PiProviderFlavor = {
+        ...PI_PROVIDER_FLAVOR,
+        selectModels: (models, context) => {
+          textGenerationModelSlugs = context.textGenerationModelSlugs;
+          return models;
+        },
+      };
+      const snapshot = yield* checkPiProviderStatus(settings, process.env, undefined, flavor).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
       assert.deepEqual(
@@ -342,6 +355,7 @@ describe("PiProvider", () => {
           ["demo/demo-model", false],
         ],
       );
+      assert.deepEqual([...(textGenerationModelSlugs ?? [])], ["anthropic/claude-sonnet-4"]);
       assert.equal(snapshot.supportsTextGeneration, undefined);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -434,7 +448,15 @@ describe("PiProvider", () => {
         null,
         Deferred.succeed(modelRequested, undefined).pipe(Effect.asVoid),
       );
-      const fiber = yield* checkPiProviderStatus(settings).pipe(
+      let textGenerationModelSlugs: ReadonlySet<string> | undefined;
+      const flavor: PiProviderFlavor = {
+        ...PI_PROVIDER_FLAVOR,
+        selectModels: (models, context) => {
+          textGenerationModelSlugs = context.textGenerationModelSlugs;
+          return models;
+        },
+      };
+      const fiber = yield* checkPiProviderStatus(settings, process.env, undefined, flavor).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.forkChild,
       );
@@ -451,6 +473,7 @@ describe("PiProvider", () => {
         ],
       );
       assert.equal(snapshot.supportsTextGeneration, undefined);
+      assert.isUndefined(textGenerationModelSlugs);
       assert.include(
         snapshot.slashCommands.map((command) => command.name),
         "compact",

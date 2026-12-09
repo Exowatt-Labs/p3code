@@ -205,7 +205,10 @@ export const phiModelLimitKey = (summary: ManagedPolicySummary | undefined) =>
  * (`activeModel`) is allowed. When none is left, the allowed slugs are offered as they are, so a
  * model can still be picked.
  */
-const fallbackPhiModel = (slug: string): ServerProviderModel => {
+const fallbackPhiModel = (
+  slug: string,
+  textGenerationModelSlugs: ReadonlySet<string> | undefined,
+): ServerProviderModel => {
   const slash = slug.indexOf("/");
   return {
     slug,
@@ -213,7 +216,9 @@ const fallbackPhiModel = (slug: string): ServerProviderModel => {
     ...(slash > 0 ? { subProvider: slug.slice(0, slash) } : {}),
     isCustom: false,
     capabilities: EMPTY_PI_MODEL_CAPABILITIES,
-    supportsTextGeneration: false,
+    ...(textGenerationModelSlugs !== undefined && !textGenerationModelSlugs.has(slug)
+      ? { supportsTextGeneration: false }
+      : {}),
   };
 };
 
@@ -221,6 +226,7 @@ export function filterPhiModels(
   models: ReadonlyArray<ServerProviderModel>,
   summary: ManagedPolicySummary | undefined,
   activeModel: string | undefined,
+  textGenerationModelSlugs?: ReadonlySet<string>,
 ): ReadonlyArray<ServerProviderModel> {
   const allowed = allowedPhiModels(summary);
   if (allowed === undefined) return models;
@@ -231,11 +237,14 @@ export function filterPhiModels(
       : []),
     ...allowed.flatMap((slug) => {
       if (slug === PHI_DEFAULT_MODEL) return [];
-      return [models.find((candidate) => candidate.slug === slug) ?? fallbackPhiModel(slug)];
+      return [
+        models.find((candidate) => candidate.slug === slug) ??
+          fallbackPhiModel(slug, textGenerationModelSlugs),
+      ];
     }),
   ];
   if (kept.length > 0) return kept;
-  return allowed.map(fallbackPhiModel);
+  return allowed.map((slug) => fallbackPhiModel(slug, textGenerationModelSlugs));
 }
 
 /** The option Phi's effort control writes (provider-pi `thinkingCapabilities.ts`). */
@@ -307,8 +316,9 @@ export function selectPhiModels(
   models: ReadonlyArray<ServerProviderModel>,
   summary: ManagedPolicySummary | undefined,
   activeModel: string | undefined,
+  textGenerationModelSlugs?: ReadonlySet<string>,
 ): ReadonlyArray<ServerProviderModel> {
-  const offered = filterPhiModels(models, summary, activeModel);
+  const offered = filterPhiModels(models, summary, activeModel, textGenerationModelSlugs);
   const providers = summary?.limits?.providers;
   const phiLevel =
     providers?.phiModelPicker === undefined
@@ -336,7 +346,7 @@ export function selectPhiModels(
 /**
  * exowatt: `selection` with the organization's default effort for its model when it names no
  * thinking level, so the turn runs where the picker shows it (`selectPhiModels`); a level the
- * person picked wins. `models` (the offered ones, when known) clamp it as Phi would.
+ * person picked wins. Actual discovered models, when known, clamp it as Phi would.
  */
 export function phiDefaultEffortSelection(
   selection: ModelSelection,
@@ -516,7 +526,12 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       selectModels: (models, context) => {
         activeModel = context.activeModel ?? activeModel;
         discoveredModels = models;
-        return selectPhiModels(models, serverSettings?.managedPolicy, activeModel);
+        return selectPhiModels(
+          models,
+          serverSettings?.managedPolicy,
+          activeModel,
+          context.textGenerationModelSlugs,
+        );
       },
     };
     const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(

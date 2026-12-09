@@ -29,6 +29,7 @@ import { orgCredentialOverlay } from "./OrgSignInEnvironment.ts";
 import {
   decodeBootstrap,
   decodeDefaultEfforts,
+  decodeFeaturedModels,
   ensureGatewayProvider,
   ensureModelPickerReasoning,
   keychainKeyRef,
@@ -750,6 +751,7 @@ describe("OrgSignInController", () => {
       },
     });
     expect(orgPolicyFromBootstrap(malformedFeatured.policy)).not.toHaveProperty("phiFeatured");
+    expect(decodeFeaturedModels(["exowatt/opus", " "])).toBeNull();
     expect(
       orgPolicyFromBootstrap(
         decodeBootstrap({ ...old, policy: { phi_models: { allowed: null, featured: null } } })
@@ -767,7 +769,7 @@ describe("OrgSignInController", () => {
 
   it("ignores malformed featured metadata without failing sign-in and logs a warning", async () => {
     fake.policy = {
-      phi_models: { allowed: ["acme/opus"], featured: ["acme/opus", null] },
+      phi_models: { allowed: ["acme/opus"], featured: ["acme/opus", null, " "] },
     };
     const harness = await makeHarness();
     const status = await signIn(harness);
