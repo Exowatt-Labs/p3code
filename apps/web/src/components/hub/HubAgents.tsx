@@ -79,7 +79,7 @@ function AgentRow({
   const childThreadId = agent.childThreadId;
   const subtitle = [
     hubAgentKindLabel(agent.kind),
-    modelLabel,
+    modelLabel ? (agent.routing !== undefined ? `Router: ${modelLabel}` : modelLabel) : null,
     agent.live ? (agent.progress?.trim() ?? null) : null,
   ]
     .filter((part): part is string => !!part)
@@ -165,6 +165,7 @@ function AgentRow({
         <SubagentTooltipContent
           title={agent.title}
           model={agent.model}
+          routing={agent.routing}
           providerInstanceId={agent.providerInstanceId}
           origin={agent.kind === "delegated" ? "app_owned" : "provider_native"}
           provider={provider}

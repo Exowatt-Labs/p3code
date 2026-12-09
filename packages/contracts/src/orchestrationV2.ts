@@ -922,6 +922,24 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
+export const OrchestrationV2SubagentRouting = Schema.Struct({
+  /** Which mechanism selected the model (`system1` judgment model or `role_rule` fallback). */
+  source: Schema.Literals(["system1", "role_rule"]),
+  /** Model tier picked by the router (`cheap` -> Qwen4, `balanced` -> Sonnet, `strong` -> Opus/Fable). */
+  tier: Schema.Literals(["cheap", "balanced", "strong"]),
+  /** Execution path picked by the router (`cascade` only when fast deterministic checks exist). */
+  path: Schema.Literals(["single", "cascade"]),
+  /** System-1 inference latency in milliseconds when `source === "system1"`. */
+  latencyMs: Schema.optional(NonNegativeInt),
+  /** Calibrated router confidence in [0, 1] when `source === "system1"`. */
+  confidence: Schema.optional(Schema.Number),
+  /** Rare-class tags (`stateful_root_cause`, `multi_file_linked`, `blast_radius_high`) for offline replay. */
+  rareClassTags: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  /** Model the child would have used before routing, for privacy-clean counterfactual telemetry. */
+  baselineModel: Schema.optional(TrimmedNonEmptyString),
+});
+export type OrchestrationV2SubagentRouting = typeof OrchestrationV2SubagentRouting.Type;
+
 export const OrchestrationV2Subagent = Schema.Struct({
   id: NodeId,
   threadId: ThreadId,
@@ -939,6 +957,8 @@ export const OrchestrationV2Subagent = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
+  /** Present when the Exowatt System-1 router selected this subagent's model. */
+  routing: Schema.optional(OrchestrationV2SubagentRouting),
   completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
   completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
   // The run whose unfinished task was cancelled, committed with its Stop.
@@ -3589,6 +3609,7 @@ export const OrchestrationV2Command = Schema.Union([
     task: TrimmedNonEmptyString,
     title: Schema.optional(TrimmedNonEmptyString),
     modelSelection: ModelSelection,
+    routing: Schema.optional(OrchestrationV2SubagentRouting),
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
     workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),

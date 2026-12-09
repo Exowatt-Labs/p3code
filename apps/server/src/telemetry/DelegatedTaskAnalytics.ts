@@ -68,6 +68,27 @@ const make = Effect.gen(function* () {
         ...(cross === undefined ? {} : { crossProvider: cross }),
         ...(task.completionWake === undefined ? {} : { completionWake: task.completionWake }),
         ...(durationSeconds === undefined ? {} : { durationSeconds }),
+        // Privacy-clean router decision + outcome + timing + rare-class replay tags (no prompt/file/name).
+        ...(task.routing === undefined
+          ? {}
+          : {
+              routerSource: task.routing.source,
+              routerTier: task.routing.tier,
+              routerPath: task.routing.path,
+              ...(task.routing.latencyMs === undefined
+                ? {}
+                : { routerLatencyMs: task.routing.latencyMs }),
+              ...(task.routing.confidence === undefined
+                ? {}
+                : { routerConfidence: task.routing.confidence }),
+              ...(task.routing.baselineModel === undefined
+                ? {}
+                : { routerBaselineModel: task.routing.baselineModel }),
+              ...(task.routing.rareClassTags === undefined ||
+              task.routing.rareClassTags.length === 0
+                ? {}
+                : { routerRareClassTags: task.routing.rareClassTags }),
+            }),
       });
       // Only after recording: a failed lookup leaves the next final update to report it.
       reported.add(task.id);

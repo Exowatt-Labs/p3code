@@ -84,8 +84,10 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -133,7 +135,13 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
-import { readRoleSubagentRouterConfig, resolveSystem1SubagentRoute } from "./roleSubagentRouter.ts";
+import {
+  parseSubagentModelPolicy,
+  readRoleSubagentRouterConfig,
+  readSubagentModelPolicyEffect,
+  resolveSystem1SubagentRoute,
+  toSubagentRoutingMetadata,
+} from "./roleSubagentRouter.ts";
 import { isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -162,6 +170,7 @@ const THREAD_READ_RESULT_MAX_BYTES = 30_000;
 
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
+  readonly routing?: OrchestrationV2Subagent["routing"];
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
 }
 
@@ -1248,6 +1257,8 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const pathService = yield* Effect.serviceOption(Path.Path);
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -1588,9 +1599,32 @@ const make = Effect.gen(function* () {
 
     const inheritedSelection = input.parent.thread.modelSelection;
     const requestedModel = input.target?.model;
-    const routerConfig = readRoleSubagentRouterConfig();
-    // exowatt: when enabled (`P3_ROLE_SUBAGENT_ROUTER=1` or `P3_SYSTEM1_ROUTER_URL`) and caller
-    // omitted target.model, query our System-1 judgment model (failing open to static role rules).
+    const baselineModel =
+      instanceId === inheritedSelection.instanceId
+        ? inheritedSelection.model
+        : provider.models[0]?.slug;
+    const settingsEnabled = yield* serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.exowattSubagentRouterEnabled),
+      Effect.orElseSucceed(() => true),
+    );
+    const routerConfig = readRoleSubagentRouterConfig({ settingsEnabled });
+    // Only apply Phi's subagent policy when targeting a Phi/Pi provider instance!
+    // (Codex / Claude instances are not governed by ~/.pi/agent/settings.json.)
+    const subagentPolicy =
+      routerConfig.enabled &&
+      requestedModel === undefined &&
+      input.task !== undefined &&
+      (provider.driver === "phi" || provider.driver === "pi")
+        ? yield* Option.isSome(fileSystem) && Option.isSome(pathService)
+            ? readSubagentModelPolicyEffect().pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem.value),
+                Effect.provideService(Path.Path, pathService.value),
+              )
+            : Effect.succeed(parseSubagentModelPolicy(undefined))
+        : undefined;
+    // exowatt: ON by default for unpinned delegated tasks unless turned off via ServerSettings
+    // (`exowattSubagentRouterEnabled: false`) or `P3_ROLE_SUBAGENT_ROUTER=0`. Explicit `target.model`,
+    // subagent pins, and allow-lists always win; router outage/slow/unsure falls back to `baselineModel`.
     const roleRoute =
       routerConfig.enabled && requestedModel === undefined && input.task !== undefined
         ? yield* Effect.promise(() =>
@@ -1600,18 +1634,14 @@ const make = Effect.gen(function* () {
               role: input.role,
               requestedModel,
               advertisedModels: provider.models,
+              policy: subagentPolicy,
               endpointUrl: routerConfig.system1Url,
               apiKey: routerConfig.apiKey,
               timeoutMs: routerConfig.timeoutMs,
             }),
           )
         : undefined;
-    const model =
-      requestedModel ??
-      roleRoute?.model ??
-      (instanceId === inheritedSelection.instanceId
-        ? inheritedSelection.model
-        : provider.models[0]?.slug);
+    const model = requestedModel ?? roleRoute?.model ?? baselineModel;
     if (model === undefined) {
       return yield* failure(
         "model_unavailable",
@@ -1667,8 +1697,11 @@ const make = Effect.gen(function* () {
       );
       if (inheritedOptions.length > 0) options = inheritedOptions;
     }
+    const routing =
+      roleRoute === undefined ? undefined : toSubagentRoutingMetadata(roleRoute, baselineModel);
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+      ...(routing === undefined ? {} : { routing }),
       supportedRuntimeModes: provider.supportedRuntimeModes,
     };
   });
@@ -2743,6 +2776,7 @@ const make = Effect.gen(function* () {
           task: taskPrompt(input),
           ...(input.title === undefined ? {} : { title: input.title }),
           modelSelection: target.modelSelection,
+          ...(target.routing === undefined ? {} : { routing: target.routing }),
           runtimeMode,
           interactionMode,
           ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),

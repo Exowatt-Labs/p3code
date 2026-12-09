@@ -2036,6 +2036,15 @@ export const ServerSettings = Schema.Struct({
    */
   exowattPeerInbound: ExowattPeerInbound.pipe(Schema.withDecodingDefault(Effect.succeed("off"))),
   /**
+   * Exowatt: automatically pick subagent & delegated-task models via the System-1 coding router
+   * (`router-s1.dev.exowatt.com`). On by default for subagent orchestration only — never changes
+   * a thread's own model and never overrides explicit model choices, pins, or allow-lists.
+   * Turn off to revert every subagent/delegation to normal parent-model inheritance.
+   */
+  exowattSubagentRouterEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  /**
    * Exowatt: hold a FluxBots local link (`p3`) so the owner's granted bots can start threads
    * here. Off by default; the personal token lives in the secret store, never in this file.
    */
@@ -2448,6 +2457,7 @@ export const ServerSettingsPatch = Schema.Struct({
   exowattThreadSignals: Schema.optionalKey(Schema.Boolean),
   exowattCrossEnvironmentAgentTools: Schema.optionalKey(Schema.Boolean),
   exowattPeerInbound: Schema.optionalKey(ExowattPeerInbound),
+  exowattSubagentRouterEnabled: Schema.optionalKey(Schema.Boolean),
   exowattFluxbotsLink: Schema.optionalKey(ExowattFluxbotsLinkSettings),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;

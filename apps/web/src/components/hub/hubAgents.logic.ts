@@ -25,6 +25,7 @@ export interface HubAgent {
   readonly status: HubAgentStatus;
   readonly live: boolean;
   readonly model: string | null;
+  readonly routing?: OrchestrationV2Subagent["routing"];
   readonly providerInstanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind | null;
   readonly childThreadId: ThreadId | null;
@@ -123,6 +124,7 @@ export function deriveHubAgents(input: {
       status: subagent.status,
       live: isOrchestrationV2WorkActive(subagent.status),
       model: subagent.model ?? child?.modelSelection.model ?? null,
+      ...(subagent.routing === undefined ? {} : { routing: subagent.routing }),
       providerInstanceId: subagent.providerInstanceId,
       driver: subagent.driver,
       childThreadId: subagent.childThreadId,

@@ -36,6 +36,7 @@ export function SubagentTooltipContent(props: {
   providerInstanceId: ProviderInstanceId;
   origin: OrchestrationV2Subagent["origin"];
   modelSelection?: OrchestrationV2Subagent["modelSelection"];
+  routing?: OrchestrationV2Subagent["routing"];
   provider?: ServerProvider | undefined;
   providers?: ReadonlyArray<ServerProvider> | undefined;
   driver?: ProviderDriverKind | undefined;
@@ -145,6 +146,11 @@ export function SubagentTooltipContent(props: {
                 <TraitsSpeedIcon provider={provider.driver} speedIcon={speed.speedIcon} size="xs" />
               ) : null}
               {effort}
+            </span>
+          ) : null}
+          {props.routing !== undefined ? (
+            <span className="shrink-0 text-muted-foreground">
+              {` · Router (${props.routing.tier})`}
             </span>
           ) : null}
         </span>
