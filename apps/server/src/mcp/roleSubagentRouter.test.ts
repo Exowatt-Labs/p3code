@@ -7,7 +7,6 @@ import {
   isModelAllowedBySubagentPolicy,
   isRoleSubagentRouterEnabled,
   MIN_SYSTEM1_CONFIDENCE,
-  parsePinnedDefaultModel,
   parseSubagentModelPolicy,
   readRoleSubagentRouterConfig,
   resolveRoleSubagentRoute,
@@ -113,10 +112,6 @@ describe("roleSubagentRouter", () => {
     });
     assert.isUndefined(pinnedDefault);
     assert.isFalse(called);
-    assert.deepEqual(parsePinnedDefaultModel("exowatt-1m/claude-opus-5-5:high"), {
-      model: "exowatt-1m/claude-opus-5-5",
-      effort: "high",
-    });
   });
 
   it("respects subagent model allow-lists (including globs, level pins, and settings parsing)", async () => {

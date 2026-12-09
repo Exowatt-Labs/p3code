@@ -136,13 +136,11 @@ import {
   taskPrompt,
 } from "./delegatedTaskModes.ts";
 import {
-  isModelAllowedBySubagentPolicy,
   parseSubagentModelPolicy,
   readRoleSubagentRouterConfig,
   readSubagentModelPolicyEffect,
   resolveSystem1SubagentRoute,
   toSubagentRoutingMetadata,
-  type RoleRouterEffort,
 } from "./roleSubagentRouter.ts";
 import { isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -1607,17 +1605,21 @@ const make = Effect.gen(function* () {
         : provider.models[0]?.slug;
     const settingsEnabled = yield* serverSettings.getSettings.pipe(
       Effect.map((settings) => settings.exowattSubagentRouterEnabled),
-      Effect.orElseSucceed(() => true),
+      Effect.orElseSucceed(() => false),
     );
     const routerConfig = readRoleSubagentRouterConfig({ settingsEnabled });
     const isReceiptReplay = input.skipProjectEnablementFilter === true;
     const isPhiDriver = provider.driver === "phi" || provider.driver === "pi";
+    // Treat explicit `target.options` (e.g. effort: xhigh or options: []) as an explicit caller choice
+    // aimed at the parent model, so routing never rejects valid parent options or merges disallowed effort.
+    const hasExplicitOptions = input.target?.options !== undefined;
     // Only consult Phi's subagent policy when the router is enabled (with the router off,
     // delegate_task preserves exact pre-router parent-inheritance behavior with zero side effects).
     const needsPolicy =
       routerConfig.enabled &&
       !isReceiptReplay &&
       requestedModel === undefined &&
+      !hasExplicitOptions &&
       input.task !== undefined &&
       isPhiDriver;
     const projectCwd = !needsPolicy
@@ -1637,12 +1639,13 @@ const make = Effect.gen(function* () {
       : undefined;
     // exowatt: ON by default for unpinned delegated tasks unless turned off via ServerSettings
     // (`exowattSubagentRouterEnabled: false`) or `P3_ROLE_SUBAGENT_ROUTER=0`. Explicit `target.model`,
-    // `subagents.models.default` pins, and `subagents.models.allow` always win; router outage/slow/unsure
-    // falls back to `baselineModel`.
-    const candidateRoute =
+    // `target.options`, `subagents.models.default` pins, and `subagents.models.allow` always win;
+    // router outage/slow/unsure falls back to `baselineModel`.
+    const roleRoute =
       routerConfig.enabled &&
       !isReceiptReplay &&
       requestedModel === undefined &&
+      !hasExplicitOptions &&
       subagentPolicy?.defaultModel === undefined &&
       input.task !== undefined
         ? yield* Effect.promise(() =>
@@ -1659,25 +1662,6 @@ const make = Effect.gen(function* () {
             }),
           )
         : undefined;
-    // If caller supplied an explicit effort option that would violate an allow-list rule for
-    // the routed model, decline routing rather than emitting a disallowed (model, effort) pair.
-    const requestedEffortOption = input.target?.options?.find(
-      (opt) =>
-        (opt.id === "thinkingLevel" || opt.id === "reasoningEffort" || opt.id === "effort") &&
-        typeof opt.value === "string",
-    )?.value;
-    const roleRoute =
-      candidateRoute !== undefined &&
-      subagentPolicy !== undefined &&
-      subagentPolicy.allow.length > 0 &&
-      typeof requestedEffortOption === "string" &&
-      !isModelAllowedBySubagentPolicy(
-        candidateRoute.model,
-        requestedEffortOption as RoleRouterEffort,
-        subagentPolicy.allow,
-      )
-        ? undefined
-        : candidateRoute;
     const model = requestedModel ?? roleRoute?.model ?? baselineModel;
     if (model === undefined) {
       return yield* failure(

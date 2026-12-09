@@ -67,7 +67,7 @@ export const MIN_SYSTEM1_HEAD_CONFIDENCE = 0.45;
 /** Approved System-1 release validated by the kill test (`KILLTEST_REPORT.md`). */
 export const APPROVED_SYSTEM1_MODEL = "p3-router-s1-r1";
 
-const DISALLOWED_VENDOR_PATTERN = /\b(openai|gpt-)\b|openai-codex/iu;
+const DISALLOWED_VENDOR_PATTERN = /(?:^|[^a-z0-9])(openai|gpt-)/iu;
 
 const APPROVED_RARE_CLASS_TAGS: ReadonlySet<OrchestrationV2SubagentRoutingTag> = new Set([
   "stateful_root_cause",
@@ -252,21 +252,6 @@ export const readSubagentModelPolicyEffect = Effect.fn(
       : undefined;
   return parseSubagentModelPolicy(globalRaw, env, projectRaw);
 });
-
-/** Parse `provider/model[:effort]` from a pinned default policy string. */
-export function parsePinnedDefaultModel(raw: string): {
-  readonly model: string;
-  readonly effort: string | undefined;
-} {
-  const trimmed = raw.trim();
-  const colon = trimmed.lastIndexOf(":");
-  const hasLevel = colon > trimmed.lastIndexOf("/");
-  if (!hasLevel) return { model: trimmed, effort: undefined };
-  return {
-    model: trimmed.slice(0, colon),
-    effort: trimmed.slice(colon + 1).trim() || undefined,
-  };
-}
 
 function resolveEffortOption(
   model: ServerProviderModel,

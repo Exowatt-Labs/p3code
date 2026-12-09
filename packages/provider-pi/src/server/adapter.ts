@@ -927,6 +927,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           signature: string;
         }
       >();
+      /** Pending System-1 routing metadata from early `setWidget` snapshots arriving before `tool_execution_end`. */
+      const pendingPhiSubagentRouting = new Map<string, OrchestrationV2Subagent["routing"]>();
       /** Child threads for provider-native subagents, keyed by native task id. */
       const subagentChildren = new Map<string, PiSubagentChild>();
       let lastKnownLeaf: string | null = null;
@@ -2172,7 +2174,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             existing?.model ??
             null;
           const decodedRouting = Option.getOrUndefined(decodeSubagentRoutingOption(run["routing"]));
-          const routing = decodedRouting ?? existing?.routing;
+          const pendingRouting = pendingPhiSubagentRouting.get(runId);
+          const routing = decodedRouting ?? existing?.routing ?? pendingRouting;
+          if (routing !== undefined) {
+            pendingPhiSubagentRouting.delete(runId);
+          }
           const signature = [
             status,
             name,
@@ -2298,6 +2304,16 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             "runs",
           );
           if (!Array.isArray(runs)) continue;
+          // Stash System-1 routing metadata keyed by runId even before tool_execution_end creates phiSubagentRuns.
+          for (const run of runs) {
+            if (!Predicate.isObject(run)) continue;
+            const runId = recordString(run, "runId") ?? recordString(run, "id");
+            if (!runId) continue;
+            const decoded = Option.getOrUndefined(decodeSubagentRoutingOption(run["routing"]));
+            if (decoded !== undefined && !phiSubagentRuns.has(runId)) {
+              pendingPhiSubagentRouting.set(runId, decoded);
+            }
+          }
           yield* emitPhiSubagentRuns({
             runs: runs.filter((run) => recordString(run, "status") === "running"),
           });

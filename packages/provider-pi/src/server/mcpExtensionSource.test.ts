@@ -1065,4 +1065,97 @@ describe("Pi T3 extension native subagent System-1 routing", () => {
       await NodeFSP.rm(tmpDir, { recursive: true });
     }
   });
+
+  it("excludes openai/ and gpt- prefixed slugs and keeps mixed pinned/unpinned parallel siblings isolated", async () => {
+    const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-s1-parallel-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(tmpDir, "settings.json"), JSON.stringify({}));
+      const fakeFetch: typeof fetch = async (input) => {
+        if (String(input).endsWith("/v1/judge")) {
+          return new Response(
+            JSON.stringify({
+              model: "p3-router-s1-r1",
+              tier: "cheap",
+              effort: "high",
+              path: "single",
+              confidence: 0.92,
+              min_confidence: 0.78,
+              latency_ms: 170,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        throw new Error("MCP connect skipped");
+      };
+      const ext = await loadExtension(
+        {
+          T3_MCP_URL: "http://127.0.0.1:1/mcp",
+          T3_MCP_BEARER_TOKEN: "test-token",
+          T3_PI_RUNTIME_MODE: "full-access",
+          T3_SUBAGENT_ROUTER_ENABLED: "1",
+          P3_ROLE_SUBAGENT_ROUTER: "1",
+          PI_CODING_AGENT_DIR: tmpDir,
+        },
+        fakeFetch,
+      );
+      // 1. OpenAI-prefixed or gpt-prefixed slugs must NEVER be selected even if slug contains "qwen4".
+      const ctxSneaky = ext.makeCtx([
+        { provider: "openai", id: "qwen4", name: "OpenAI Qwen4" },
+        { provider: "exowatt", id: "gpt-6-qwen4", name: "GPT Qwen4" },
+      ]);
+      const sneakyInput: Record<string, unknown> = { name: "no-openai", task: "Find callers." };
+      await ext.handlers.get("tool_call")?.(
+        { toolName: "subagent", input: sneakyInput },
+        ctxSneaky,
+      );
+      assert.isUndefined(sneakyInput.model);
+
+      // 2. Parallel mixed pinned + unpinned siblings with IDENTICAL task text:
+      // pinned sibling starting first must NOT steal the unpinned sibling's routing metadata.
+      const ctx = ext.makeCtx([
+        { provider: "exowatt", id: "qwen4", name: "Qwen 4" },
+        { provider: "exowatt-1m", id: "claude-opus-5-5", name: "Opus 5.5" },
+      ]);
+      await ext.handlers.get("session_start")?.({}, ctx);
+      const sharedTask = "Compare both outputs on the same file.";
+      const parallelInput = {
+        tasks: [
+          { name: "worker-a", model: "exowatt-1m/claude-opus-5-5:high", task: sharedTask },
+          { name: "worker-b", task: sharedTask },
+        ],
+      };
+      await ext.handlers.get("tool_call")?.({ toolName: "subagent", input: parallelInput }, ctx);
+      assert.equal(parallelInput.tasks[0]!.model, "exowatt-1m/claude-opus-5-5:high");
+      assert.equal(parallelInput.tasks[1]!.model, "exowatt/qwen4:high");
+
+      const beforeWidgets = ext.widgets.length;
+      ext.eventListeners.get("phi:subagents")?.({
+        type: "start",
+        run: {
+          runId: "run-pinned",
+          name: "worker-a",
+          task: sharedTask,
+          model: "exowatt-1m/claude-opus-5-5",
+          status: "running",
+        },
+      });
+      assert.equal(ext.widgets.length, beforeWidgets);
+
+      ext.eventListeners.get("phi:subagents")?.({
+        type: "start",
+        run: {
+          runId: "run-routed",
+          name: "worker-b",
+          task: sharedTask,
+          model: "exowatt/qwen4",
+          status: "running",
+        },
+      });
+      assert.equal(ext.widgets.length, beforeWidgets + 1);
+      assert.include(ext.widgets.at(-1)!.lines[0]!, '"runId":"run-routed"');
+      assert.include(ext.widgets.at(-1)!.lines[0]!, '"routing":{"source":"system1"');
+    } finally {
+      await NodeFSP.rm(tmpDir, { recursive: true });
+    }
+  });
 });
