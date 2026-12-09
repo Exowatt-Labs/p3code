@@ -626,9 +626,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
               ...(judged.rareClassTags.length > 0 ? { rareClassTags: judged.rareClassTags } : {}),
               ...(baselineModel ? { baselineModel } : {}),
             };
-            // Correlate by exact task + routed model (+ name when provided) so parallel pinned siblings
-            // sharing identical task text never consume a routed sibling's metadata.
-            const routeKey = JSON.stringify([item.task, slug, itemName ?? ""]);
+            // Correlate by exact task + routed model slug (not mutable display name, which Phi
+            // replaces for unnamed runs with e.g. "qwen4 high" or uniquifies with " #2").
+            const routeKey = JSON.stringify([item.task, slug]);
             const queue = routedSubagentsByExactTask.get(routeKey) ?? [];
             queue.push(routingMeta);
             routedSubagentsByExactTask.set(routeKey, queue);
@@ -869,8 +869,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       const rawModel = run.model;
       const colon = rawModel.lastIndexOf(":");
       const modelSlug = colon > rawModel.lastIndexOf("/") ? rawModel.slice(0, colon) : rawModel;
-      const runName = typeof run.name === "string" ? run.name : "";
-      const routeKey = JSON.stringify([run.task, modelSlug, runName]);
+      const routeKey = JSON.stringify([run.task, modelSlug]);
       const queue = routedSubagentsByExactTask.get(routeKey);
       if (queue && queue.length > 0) {
         routing = queue.shift();

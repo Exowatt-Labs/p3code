@@ -20,21 +20,36 @@ const APPROVED_ROUTER_MODELS: ReadonlySet<string> = new Set([
   "exowatt/qwen4",
   "qwen4",
   "exowatt-1m/claude-opus-5-5",
+  "claude-opus-5-5",
   "exowatt-1m/claude-fable-5-2",
+  "claude-fable-5-2",
   "exowatt-1m/claude-sonnet-5-5",
+  "claude-sonnet-5-5",
   "exowatt/gemini-4-neon",
+  "gemini-4-neon",
 ]);
 
-function safeTelemetryModel(
+const EFFORT_SUFFIX_PATTERN = /(?::|\s+)(?:off|minimal|low|medium|high|xhigh|max)$/iu;
+
+function normalizeRouterModelId(raw: string): string {
+  return raw.trim().replace(EFFORT_SUFFIX_PATTERN, "").trim();
+}
+
+export function safeTelemetryModel(
   providers: ReadonlyArray<Parameters<typeof catalogModelLabel>[0][number]>,
   model: string | null | undefined,
 ): string | undefined {
   if (!model) return undefined;
   const trimmed = model.trim();
   if (!trimmed) return undefined;
-  const fromCatalog = catalogModelLabel(providers, trimmed);
+  const normalized = normalizeRouterModelId(trimmed);
+  const fromCatalog =
+    catalogModelLabel(providers, trimmed) ??
+    (normalized !== trimmed ? catalogModelLabel(providers, normalized) : undefined);
   if (fromCatalog !== undefined) return fromCatalog;
-  return APPROVED_ROUTER_MODELS.has(trimmed.toLowerCase()) ? trimmed.toLowerCase() : undefined;
+  return APPROVED_ROUTER_MODELS.has(normalized.toLowerCase())
+    ? normalized.toLowerCase()
+    : undefined;
 }
 
 type SubagentEvent = Extract<OrchestrationV2DomainEvent, { readonly type: "subagent.updated" }>;
