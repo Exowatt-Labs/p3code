@@ -2186,6 +2186,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             model,
             routing?.source,
             routing?.tier,
+            routing?.attribution,
+            routing?.unattributedReason,
             progress,
             resultText,
             recordNumber(run, "startedAt"),

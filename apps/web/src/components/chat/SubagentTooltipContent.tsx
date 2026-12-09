@@ -148,7 +148,7 @@ export function SubagentTooltipContent(props: {
               {effort}
             </span>
           ) : null}
-          {props.routing !== undefined ? (
+          {props.routing !== undefined && props.routing.attribution !== "unattributed" ? (
             <span className="shrink-0 text-muted-foreground">
               {` · Router (${props.routing.tier})`}
             </span>
