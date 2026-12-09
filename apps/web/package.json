@@ -61,7 +61,7 @@
     "@zip.js/zip.js": "2.8.36",
     "class-variance-authority": "^0.7.1",
     "culori": "^4.0.2",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "effect": "catalog:",
     "entities": "8.1.0",
     "fast-xml-parser": "5.7.3",
