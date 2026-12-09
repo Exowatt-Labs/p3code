@@ -1605,6 +1605,7 @@ const make = Effect.gen(function* () {
         : provider.models[0]?.slug;
     const settingsEnabled = yield* serverSettings.getSettings.pipe(
       Effect.map((settings) => settings.exowattSubagentRouterEnabled),
+      // Fail open to pre-router inheritance if reading server settings fails.
       Effect.orElseSucceed(() => false),
     );
     const routerConfig = readRoleSubagentRouterConfig({ settingsEnabled });

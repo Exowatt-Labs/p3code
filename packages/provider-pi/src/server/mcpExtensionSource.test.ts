@@ -1154,6 +1154,46 @@ describe("Pi T3 extension native subagent System-1 routing", () => {
       assert.equal(ext.widgets.length, beforeWidgets + 1);
       assert.include(ext.widgets.at(-1)!.lines[0]!, '"runId":"run-routed"');
       assert.include(ext.widgets.at(-1)!.lines[0]!, '"routing":{"source":"system1"');
+
+      // 3. Unnamed tasks (Phi renames run.name to "qwen4 high") and uniquified names ("worker #2")
+      // still attach routing metadata because correlation uses (task, modelSlug), not mutable display name!
+      const unnamedInput: Record<string, unknown> = { task: "Inspect unnamed task routing." };
+      await ext.handlers.get("tool_call")?.({ toolName: "subagent", input: unnamedInput }, ctx);
+      assert.equal(unnamedInput.model, "exowatt/qwen4:high");
+      const beforeUnnamed = ext.widgets.length;
+      ext.eventListeners.get("phi:subagents")?.({
+        type: "start",
+        run: {
+          runId: "run-unnamed",
+          name: "qwen4 high",
+          task: unnamedInput.task,
+          model: "exowatt/qwen4:high",
+          status: "running",
+        },
+      });
+      assert.equal(ext.widgets.length, beforeUnnamed + 1);
+      assert.include(ext.widgets.at(-1)!.lines[0]!, '"runId":"run-unnamed"');
+      assert.include(ext.widgets.at(-1)!.lines[0]!, '"routing":{"source":"system1"');
+
+      const dupInput: Record<string, unknown> = {
+        name: "worker",
+        task: "Inspect uniquified name.",
+      };
+      await ext.handlers.get("tool_call")?.({ toolName: "subagent", input: dupInput }, ctx);
+      const beforeDup = ext.widgets.length;
+      ext.eventListeners.get("phi:subagents")?.({
+        type: "start",
+        run: {
+          runId: "run-dup-2",
+          name: "worker #2",
+          task: dupInput.task,
+          model: "exowatt/qwen4",
+          status: "running",
+        },
+      });
+      assert.equal(ext.widgets.length, beforeDup + 1);
+      assert.include(ext.widgets.at(-1)!.lines[0]!, '"runId":"run-dup-2"');
+      assert.include(ext.widgets.at(-1)!.lines[0]!, '"routing":{"source":"system1"');
     } finally {
       await NodeFSP.rm(tmpDir, { recursive: true });
     }
