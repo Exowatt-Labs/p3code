@@ -8,6 +8,7 @@ import {
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
 import * as Predicate from "effect/Predicate";
 import {
+  OrchestrationV2SubagentRouting,
   ProviderDriverKind,
   type ChatAttachment,
   type ModelSelection,
@@ -93,6 +94,8 @@ import {
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
+
+const decodeSubagentRoutingOption = Schema.decodeUnknownOption(OrchestrationV2SubagentRouting);
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
 const PI_DRIVER_KIND = PI_PROVIDER;
@@ -916,6 +919,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           name: string;
           task: string;
           model: string | null;
+          routing?: OrchestrationV2Subagent["routing"];
           startedAt: DateTime.Utc;
           /** First observed completion time, kept when later receipts omit `endedAt`. */
           completedAt: DateTime.Utc | null;
@@ -923,6 +927,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           signature: string;
         }
       >();
+      /** Pending System-1 routing metadata from early `setWidget` snapshots arriving before `tool_execution_end`. */
+      const pendingPhiSubagentRouting = new Map<string, OrchestrationV2Subagent["routing"]>();
       /** Child threads for provider-native subagents, keyed by native task id. */
       const subagentChildren = new Map<string, PiSubagentChild>();
       let lastKnownLeaf: string | null = null;
@@ -2167,11 +2173,21 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             recordString(run, "model") ??
             existing?.model ??
             null;
+          const decodedRouting = Option.getOrUndefined(decodeSubagentRoutingOption(run["routing"]));
+          const pendingRouting = pendingPhiSubagentRouting.get(runId);
+          const routing = decodedRouting ?? existing?.routing ?? pendingRouting;
+          if (routing !== undefined) {
+            pendingPhiSubagentRouting.delete(runId);
+          }
           const signature = [
             status,
             name,
             task,
             model,
+            routing?.source,
+            routing?.tier,
+            routing?.attribution,
+            routing?.unattributedReason,
             progress,
             resultText,
             recordNumber(run, "startedAt"),
@@ -2208,6 +2224,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             name,
             task,
             model,
+            ...(routing === undefined ? {} : { routing }),
             startedAt,
             completedAt,
             status,
@@ -2246,6 +2263,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               prompt: task,
               title: name,
               model,
+              ...(routing === undefined ? {} : { routing }),
               status,
               ...(progress === undefined ? {} : { progress }),
               result: resultText,
@@ -2288,6 +2306,16 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             "runs",
           );
           if (!Array.isArray(runs)) continue;
+          // Stash System-1 routing metadata keyed by runId even before tool_execution_end creates phiSubagentRuns.
+          for (const run of runs) {
+            if (!Predicate.isObject(run)) continue;
+            const runId = recordString(run, "runId") ?? recordString(run, "id");
+            if (!runId) continue;
+            const decoded = Option.getOrUndefined(decodeSubagentRoutingOption(run["routing"]));
+            if (decoded !== undefined && !phiSubagentRuns.has(runId)) {
+              pendingPhiSubagentRouting.set(runId, decoded);
+            }
+          }
           yield* emitPhiSubagentRuns({
             runs: runs.filter((run) => recordString(run, "status") === "running"),
           });

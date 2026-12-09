@@ -2,7 +2,12 @@ import { ProviderInstanceId, ThreadId, type OrchestrationV2Subagent } from "@t3t
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveHubAgents, hubAgentStatusFromRun, type HubChildThread } from "./hubAgents.logic";
+import {
+  deriveHubAgents,
+  hubAgentStatusFromRun,
+  shouldDisplaySubagentRouterBadge,
+  type HubChildThread,
+} from "./hubAgents.logic";
 
 const parentId = ThreadId.make("thread-parent");
 const at = (iso: string) => DateTime.makeUnsafe(iso);
@@ -132,6 +137,55 @@ describe("deriveHubAgents", () => {
     });
     expect(agents.map((agent) => agent.id)).toEqual(["named", "child-2"]);
     expect(agents[1]).toMatchObject({ status: "running", kind: "delegated", live: true });
+  });
+
+  it("carries System-1 routing metadata onto Hub agent rows and hides router badge when unattributed", () => {
+    const agents = deriveHubAgents({
+      threadId: parentId,
+      subagents: [
+        subagent("routed", {
+          model: "exowatt/qwen4",
+          routing: {
+            source: "system1",
+            tier: "cheap",
+            path: "single",
+            attribution: "attributed",
+            latencyMs: 175,
+            confidence: 0.91,
+          },
+        }),
+        subagent("ambig-dup", {
+          model: "exowatt/qwen4",
+          routing: {
+            source: "system1",
+            tier: "cheap",
+            path: "single",
+            attribution: "unattributed",
+            unattributedReason: "duplicate_task_model_sibling",
+            latencyMs: 165,
+            confidence: 0.9,
+          },
+        }),
+        subagent("ambig-chain", {
+          model: "exowatt/qwen4",
+          routing: {
+            source: "system1",
+            tier: "cheap",
+            path: "single",
+            attribution: "unattributed",
+            unattributedReason: "chain_previous_placeholder",
+            latencyMs: 168,
+            confidence: 0.88,
+          },
+        }),
+      ],
+      childThreads: [],
+    });
+    const byId = new Map(agents.map((a) => [a.id, a]));
+    expect(shouldDisplaySubagentRouterBadge(byId.get("routed")?.routing)).toBe(true);
+    expect(shouldDisplaySubagentRouterBadge(byId.get("ambig-dup")?.routing)).toBe(false);
+    expect(shouldDisplaySubagentRouterBadge(byId.get("ambig-chain")?.routing)).toBe(false);
+    expect(shouldDisplaySubagentRouterBadge(undefined)).toBe(false);
   });
 
   it("ignores subagents recorded on another thread", () => {

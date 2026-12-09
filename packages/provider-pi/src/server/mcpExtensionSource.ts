@@ -6,6 +6,7 @@ export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
+export const T3_SUBAGENT_ROUTER_ENABLED_ENV = "T3_SUBAGENT_ROUTER_ENABLED";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -55,7 +56,9 @@ The \`t3-code\` MCP server provides app-owned orchestration; its tools are prefi
 export const PI_T3_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOs from "node:os";
 import * as NodePath from "node:path";
 import { Type } from "typebox";
 
@@ -63,6 +66,19 @@ const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
+const SUBAGENT_ROUTER_ENABLED_ENV = ${JSON.stringify(T3_SUBAGENT_ROUTER_ENABLED_ENV)};
+const DEFAULT_SYSTEM1_ROUTER_URL = "https://router-s1.dev.exowatt.com";
+const APPROVED_SYSTEM1_MODEL = "p3-router-s1-r1";
+const SYSTEM1_TIMEOUT_MS = 1200;
+const SYSTEM1_MIN_CONFIDENCE = 0.55;
+const SYSTEM1_MIN_HEAD_CONFIDENCE = 0.45;
+const DISALLOWED_VENDOR_PATTERN = /(?:^|[^a-z0-9])(openai|gpt-)/i;
+const APPROVED_RARE_CLASS_TAGS = new Set(["stateful_root_cause", "multi_file_linked", "blast_radius_high"]);
+const TIER_MODEL_MATCHERS: Record<"cheap" | "balanced" | "strong", ReadonlyArray<string>> = {
+  cheap: ["exowatt/qwen4", "qwen4"],
+  balanced: ["claude-sonnet-5-5", "claude-sonnet", "sonnet", "gemini-4-neon"],
+  strong: ["claude-opus-5-5", "claude-opus", "opus", "claude-fable-5-2", "fable"],
+};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(PI_T3_ORCHESTRATION_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const PROTOCOL = "2025-06-18";
@@ -449,7 +465,300 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       NodePath.resolve(tool.sourceInfo.path) === NodePath.resolve(extensionPath));
   };
 
+  // Exowatt System-1 subagent router for native Phi \`subagent\` tool calls.
+  // Controlled by server-injected T3_SUBAGENT_ROUTER_ENABLED (PhiAdapterV2 passes 1/0 from
+  // ServerSettings.exowattSubagentRouterEnabled) and P3_ROLE_SUBAGENT_ROUTER kill-switch.
+  // Fails closed when T3_SUBAGENT_ROUTER_ENABLED is not "1" unless explicitly enabled by env,
+  // so non-Phi Pi sessions cannot bypass Settings > Labs. Never overrides explicit pins or
+  // global/project subagents.models policy; only picks models verified in ctx.modelRegistry.
+  const routedSubagentsByExactTask = new Map<string, Array<Record<string, unknown>>>();
+  const pendingChainUnattributed: Array<{
+    readonly modelSlug: string;
+    readonly taskPrefix: string;
+    readonly routing: Record<string, unknown>;
+  }> = [];
+  const routingByRunId = new Map<string, Record<string, unknown>>();
+  const stripEffortSuffix = (rawModel: string) => {
+    const trimmed = rawModel.trim();
+    const colon = trimmed.lastIndexOf(":");
+    return colon > trimmed.lastIndexOf("/") ? trimmed.slice(0, colon) : trimmed;
+  };
+  const isSubagentRouterEnabled = () => {
+    const envOverride = (env("P3_ROLE_SUBAGENT_ROUTER") ?? "").trim().toLowerCase();
+    const settingFlag = (env(SUBAGENT_ROUTER_ENABLED_ENV) ?? "").trim().toLowerCase();
+    if (
+      envOverride === "0" || envOverride === "false" || envOverride === "off" ||
+      settingFlag === "0" || settingFlag === "false" || settingFlag === "off"
+    ) {
+      return false;
+    }
+    if (envOverride === "1" || envOverride === "true" || envOverride === "on") return true;
+    if (env("VITEST") === "true" || env("NODE_ENV") === "test") return false;
+    return settingFlag === "1" || settingFlag === "true" || settingFlag === "on";
+  };
+  const globMatches = (pattern: string, value: string) =>
+    new RegExp("^" + pattern.split("*").map((p) => p.replace(/[.+?^\${}()|[\\]\\\\]/g, "\\\\$&")).join(".*") + "$", "i").test(value);
+  const readPhiSubagentPolicy = (cwd?: string) => {
+    const readLayer = (filePath: string) => {
+      let defaultModel: string | undefined;
+      let allow: string[] | undefined;
+      try {
+        const parsed = JSON.parse(NodeFS.readFileSync(filePath, "utf8"));
+        const models = parsed?.subagents?.models;
+        if (typeof models?.default === "string" && models.default.trim()) defaultModel = models.default.trim();
+        if (Array.isArray(models?.allow)) {
+          allow = models.allow.filter((x: unknown): x is string => typeof x === "string").flatMap((s: string) => s.split(",").map((p) => p.trim()).filter(Boolean));
+        }
+      } catch {}
+      return { defaultModel, allow };
+    };
+    const agentDir = env("PI_CODING_AGENT_DIR") ?? NodePath.join(NodeOs.homedir(), ".pi", "agent");
+    const globalLayer = readLayer(NodePath.join(agentDir, "settings.json"));
+    const projectLayer = cwd ? readLayer(NodePath.join(cwd, ".pi", "settings.json")) : { defaultModel: undefined, allow: undefined };
+    const envDef = env("PHI_SUBAGENT_MODEL_DEFAULT")?.trim();
+    const envAllow = env("PHI_SUBAGENT_MODEL_ALLOW")?.trim();
+    return {
+      defaultModel: envDef || projectLayer.defaultModel || globalLayer.defaultModel,
+      allow: envAllow ? envAllow.split(",").map((p) => p.trim()).filter(Boolean) : (projectLayer.allow ?? globalLayer.allow ?? []),
+    };
+  };
+  const isAllowedByPhiPolicy = (modelSlug: string, effort: string, allow: string[]) => {
+    if (allow.length === 0) return true;
+    const slash = modelSlug.indexOf("/");
+    const prov = slash >= 0 ? modelSlug.slice(0, slash) : "";
+    const id = slash >= 0 ? modelSlug.slice(slash + 1) : modelSlug;
+    for (const raw of allow) {
+      const colon = raw.lastIndexOf(":");
+      const hasLevels = colon > raw.lastIndexOf("/");
+      const modelPart = hasLevels ? raw.slice(0, colon) : raw;
+      if (hasLevels) {
+        const levels = raw.slice(colon + 1).split("|").map((v) => v.trim());
+        if (!levels.includes(effort)) continue;
+      }
+      const pSlash = modelPart.indexOf("/");
+      if (pSlash >= 0) {
+        if (globMatches(modelPart.slice(0, pSlash), prov) && globMatches(modelPart.slice(pSlash + 1), id)) return true;
+      } else if (globMatches(modelPart, id) || globMatches(modelPart, modelSlug)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const matchAvailableRegistryModel = (
+    ctx: ExtensionContext,
+    tier: "cheap" | "balanced" | "strong",
+    effort: "medium" | "high",
+    allow: string[],
+  ): string | undefined => {
+    const registry = (ctx as { modelRegistry?: { getAvailable?: () => ReadonlyArray<{ provider?: string; id?: string; name?: string }> } }).modelRegistry;
+    const available = typeof registry?.getAvailable === "function" ? registry.getAvailable() : undefined;
+    // Never inject a hardcoded slug unless verified available in this Phi session's registry.
+    if (!Array.isArray(available) || available.length === 0) return undefined;
+    const candidates = available
+      .filter((m): m is { provider: string; id: string } => typeof m?.provider === "string" && typeof m?.id === "string")
+      .map((m) => m.provider + "/" + m.id)
+      // Never select OpenAI/GPT models; match canonical slugs only (never free-form display names).
+      .filter((slug) => !DISALLOWED_VENDOR_PATTERN.test(slug));
+    for (const matcher of TIER_MODEL_MATCHERS[tier]) {
+      const needle = matcher.toLowerCase();
+      const exact = candidates.find((slug) => slug.toLowerCase() === needle && isAllowedByPhiPolicy(slug, effort, allow));
+      if (exact) return exact;
+      const sub = candidates.find((slug) => slug.toLowerCase().includes(needle) && isAllowedByPhiPolicy(slug, effort, allow));
+      if (sub) return sub;
+    }
+    return undefined;
+  };
+  const judgeSubagentTask = async (task: string, title?: string, repo?: string) => {
+    const baseUrl = (env("P3_SYSTEM1_ROUTER_URL") ?? DEFAULT_SYSTEM1_ROUTER_URL).replace(/\\/+$/, "");
+    if (!baseUrl || baseUrl === "off" || baseUrl === "none" || baseUrl === "0") return undefined;
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const key = env("P3_SYSTEM1_ROUTER_API_KEY");
+      if (key) headers.Authorization = "Bearer " + key;
+      const res = await fetch(baseUrl + "/v1/judge", {
+        method: "POST",
+        headers,
+        signal: AbortSignal.timeout(SYSTEM1_TIMEOUT_MS),
+        body: JSON.stringify({
+          task: task.slice(0, 4000),
+          ...(title ? { title: title.slice(0, 200) } : {}),
+          ...(repo ? { repo } : {}),
+        }),
+      });
+      if (!res.ok) return undefined;
+      const data = await res.json() as Record<string, unknown>;
+      if (data.model !== APPROVED_SYSTEM1_MODEL) return undefined;
+      const tier = data.tier;
+      const rawEffort = data.effort;
+      const rawPath = data.path;
+      if ((tier !== "cheap" && tier !== "balanced" && tier !== "strong") || (rawEffort !== "medium" && rawEffort !== "high") || (rawPath !== "single" && rawPath !== "cascade")) return undefined;
+      if (typeof data.confidence !== "number" || !Number.isFinite(data.confidence) || data.confidence < SYSTEM1_MIN_CONFIDENCE || data.confidence > 1) return undefined;
+      if (typeof data.min_confidence === "number" && (!Number.isFinite(data.min_confidence) || data.min_confidence < SYSTEM1_MIN_HEAD_CONFIDENCE || data.min_confidence > 1)) return undefined;
+      const effort: "medium" | "high" = tier === "cheap" ? "high" : rawEffort;
+      const rareClassTags = Array.isArray(data.rare_class_tags)
+        ? data.rare_class_tags.filter((t): t is string => typeof t === "string" && APPROVED_RARE_CLASS_TAGS.has(t))
+        : [];
+      const latencyMs = typeof data.latency_ms === "number" && Number.isFinite(data.latency_ms) && data.latency_ms >= 0 ? Math.round(data.latency_ms) : undefined;
+      return { tier, effort, confidence: data.confidence, rareClassTags, latencyMs };
+    } catch {
+      return undefined;
+    }
+  };
+
   pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName === "subagent" && isSubagentRouterEnabled()) {
+      const input = event.input as Record<string, any> | undefined;
+      if (input && typeof input === "object" && (!input.action || input.action === "run")) {
+        const cwd = typeof ctx.cwd === "string" ? ctx.cwd : undefined;
+        const policy = readPhiSubagentPolicy(cwd);
+        // Respect explicit user/org/project default subagent model pin.
+        if (!policy.defaultModel) {
+          const repo = cwd ? NodePath.basename(cwd) : undefined;
+          const baselineModel = ctx.model ? (ctx.model.provider + "/" + ctx.model.id) : undefined;
+          const toUnattributedRouting = (
+            routingMeta: Record<string, unknown>,
+            reason: "duplicate_task_model_sibling" | "chain_previous_placeholder" | "ambiguous_pending_match",
+          ) => ({
+            ...routingMeta,
+            attribution: "unattributed",
+            unattributedReason: reason,
+          });
+          const resolveItemModelSlug = (item: Record<string, any>) =>
+            typeof item.model === "string" && item.model.trim()
+              ? stripEffortSuffix(item.model)
+              : baselineModel;
+          const routeOne = async (
+            item: Record<string, any>,
+            isChainStep: boolean,
+          ): Promise<{
+            readonly item: Record<string, any>;
+            readonly task: string;
+            readonly modelSlug: string;
+            readonly routingMeta: Record<string, unknown>;
+            readonly hasPreviousPlaceholder: boolean;
+          } | undefined> => {
+            if (!item || typeof item !== "object" || typeof item.task !== "string") return undefined;
+            // Explicit pin/agent: do not route (execution untouched).
+            if (item.model || item.agent) {
+              return undefined;
+            }
+            const itemName = typeof item.name === "string" ? item.name : undefined;
+            const judged = await judgeSubagentTask(item.task, itemName, repo);
+            if (!judged) return undefined;
+            const slug = matchAvailableRegistryModel(ctx, judged.tier, judged.effort, policy.allow);
+            if (!slug) return undefined;
+            item.model = slug + ":" + judged.effort;
+            const routingMeta = {
+              source: "system1",
+              tier: judged.tier,
+              path: "single",
+              attribution: "attributed",
+              ...(judged.latencyMs === undefined ? {} : { latencyMs: judged.latencyMs }),
+              confidence: judged.confidence,
+              ...(judged.rareClassTags.length > 0 ? { rareClassTags: judged.rareClassTags } : {}),
+              ...(baselineModel ? { baselineModel } : {}),
+            };
+            return {
+              item,
+              task: item.task,
+              modelSlug: slug,
+              routingMeta,
+              hasPreviousPlaceholder: isChainStep && item.task.includes("{previous}"),
+            };
+          };
+          const enqueueDecision = (
+            task: string,
+            modelSlug: string,
+            routingMeta: Record<string, unknown>,
+            hasPreviousPlaceholder: boolean,
+          ) => {
+            if (hasPreviousPlaceholder) {
+              const prefix = task.slice(0, task.indexOf("{previous}"));
+              pendingChainUnattributed.push({
+                modelSlug,
+                taskPrefix: prefix,
+                routing: toUnattributedRouting(routingMeta, "chain_previous_placeholder"),
+              });
+              return;
+            }
+            const routeKey = JSON.stringify([task, modelSlug]);
+            const existing = routedSubagentsByExactTask.get(routeKey);
+            if (existing !== undefined && existing.length > 0) {
+              // More than one pending decision shares (task, modelSlug): mark all ambiguous so we never guess.
+              const marked = existing.map((entry) =>
+                entry.attribution === "unattributed"
+                  ? entry
+                  : toUnattributedRouting(entry, "ambiguous_pending_match"),
+              );
+              marked.push(toUnattributedRouting(routingMeta, "ambiguous_pending_match"));
+              routedSubagentsByExactTask.set(routeKey, marked);
+              return;
+            }
+            routedSubagentsByExactTask.set(routeKey, [routingMeta]);
+          };
+          if (typeof input.task === "string") {
+            const routed = await routeOne(input, false);
+            if (routed) {
+              enqueueDecision(routed.task, routed.modelSlug, routed.routingMeta, false);
+            }
+          } else if (Array.isArray(input.tasks)) {
+            const results = await Promise.all(
+              input.tasks.map((t: any) => routeOne(t, false)),
+            );
+            // Count every sibling in this parallel batch by (task, effectiveModelSlug), including
+            // explicitly pinned siblings, so a pinned + routed sibling sharing task+model is detected.
+            const siblingCounts = new Map<string, number>();
+            for (const rawItem of input.tasks) {
+              if (!rawItem || typeof rawItem !== "object" || typeof rawItem.task !== "string") continue;
+              const slug = resolveItemModelSlug(rawItem);
+              if (!slug) continue;
+              const k = JSON.stringify([rawItem.task, slug]);
+              siblingCounts.set(k, (siblingCounts.get(k) ?? 0) + 1);
+            }
+            for (const routed of results) {
+              if (!routed) continue;
+              const k = JSON.stringify([routed.task, routed.modelSlug]);
+              const isDuplicateSibling = (siblingCounts.get(k) ?? 0) > 1;
+              enqueueDecision(
+                routed.task,
+                routed.modelSlug,
+                isDuplicateSibling
+                  ? toUnattributedRouting(routed.routingMeta, "duplicate_task_model_sibling")
+                  : routed.routingMeta,
+                false,
+              );
+            }
+          } else if (Array.isArray(input.chain)) {
+            const results = await Promise.all(
+              input.chain.map((t: any) => routeOne(t, true)),
+            );
+            // Check duplicate (task, modelSlug) across non-placeholder chain steps as well.
+            const stepCounts = new Map<string, number>();
+            for (const rawItem of input.chain) {
+              if (!rawItem || typeof rawItem !== "object" || typeof rawItem.task !== "string") continue;
+              if (rawItem.task.includes("{previous}")) continue;
+              const slug = resolveItemModelSlug(rawItem);
+              if (!slug) continue;
+              const k = JSON.stringify([rawItem.task, slug]);
+              stepCounts.set(k, (stepCounts.get(k) ?? 0) + 1);
+            }
+            for (const routed of results) {
+              if (!routed) continue;
+              const k = JSON.stringify([routed.task, routed.modelSlug]);
+              const isDuplicate = !routed.hasPreviousPlaceholder && (stepCounts.get(k) ?? 0) > 1;
+              enqueueDecision(
+                routed.task,
+                routed.modelSlug,
+                isDuplicate
+                  ? toUnattributedRouting(routed.routingMeta, "duplicate_task_model_sibling")
+                  : routed.routingMeta,
+                routed.hasPreviousPlaceholder,
+              );
+            }
+          }
+        }
+      }
+    }
     const mode = runtimeMode();
     if (mode === "full-access") return;
     if ((event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
@@ -671,12 +980,41 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const sentRuns = new Map<string, string>();
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   // Only what the adapter reads, so usage and stderr do not ride along every 2 s.
-  const LIVE_FIELDS = ["id", "runId", "name", "task", "status", "model", "modelLabel", "startedAt",
+  const LIVE_FIELDS = ["id", "runId", "name", "task", "status", "model", "modelLabel", "routing", "startedAt",
     "activity", "inFlightText", "timeline", "timelineDropped"];
+  const attachRouting = (id: string, run: Record<string, unknown>) => {
+    if (run.routing !== undefined) return run;
+    let routing = routingByRunId.get(id);
+    if (routing === undefined && typeof run.task === "string" && typeof run.model === "string") {
+      const modelSlug = stripEffortSuffix(run.model);
+      const routeKey = JSON.stringify([run.task, modelSlug]);
+      const queue = routedSubagentsByExactTask.get(routeKey);
+      if (queue && queue.length > 0) {
+        routing = queue.shift();
+        if (queue.length === 0) routedSubagentsByExactTask.delete(routeKey);
+        if (routing !== undefined) routingByRunId.set(id, routing);
+      } else if (pendingChainUnattributed.length > 0) {
+        // Chain step whose {previous} placeholder was expanded by Phi: match as unattributed so
+        // telemetry records the unattributed share while UI hides the badge and training skips it.
+        const idx = pendingChainUnattributed.findIndex(
+          (entry) => entry.modelSlug === modelSlug && (entry.taskPrefix === "" || (run.task as string).startsWith(entry.taskPrefix)),
+        );
+        if (idx >= 0) {
+          const [matched] = pendingChainUnattributed.splice(idx, 1);
+          if (matched) {
+            routing = matched.routing;
+            routingByRunId.set(id, routing);
+          }
+        }
+      }
+    }
+    return routing === undefined ? run : { ...run, routing };
+  };
   const flushLiveRuns = () => {
     liveTimer = undefined;
     const changed: string[] = [];
-    for (const [id, run] of liveRuns) {
+    for (const [id, rawRun] of liveRuns) {
+      const run = attachRouting(id, rawRun);
       let json: string;
       try {
         json = JSON.stringify(Object.fromEntries(LIVE_FIELDS.map((key) => [key, run[key]])));
@@ -698,12 +1036,23 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const id = run === undefined ? undefined : String(run.runId ?? run.id ?? "");
     if (!id) return;
     if (event?.type === "end") {
+      // Clear per-run routing state on end so nothing leaks to later calls.
       liveRuns.delete(id);
       sentRuns.delete(id);
+      routingByRunId.delete(id);
       return;
     }
-    liveRuns.set(id, run!);
-    liveTimer ??= setTimeout(flushLiveRuns, 2000);
+    const enriched = attachRouting(id, run!);
+    const isNewRouted = enriched.routing !== undefined && !sentRuns.has(id);
+    liveRuns.set(id, enriched);
+    // Flush immediately on the first running snapshot of a routed subagent so PiAdapterV2
+    // captures routing even for fast (<2s) subagents whose end event is filtered out.
+    if (isNewRouted) {
+      if (liveTimer !== undefined) clearTimeout(liveTimer);
+      flushLiveRuns();
+    } else {
+      liveTimer ??= setTimeout(flushLiveRuns, 2000);
+    }
   });
 
   // Tree navigation restores its saved loadout after session_start.

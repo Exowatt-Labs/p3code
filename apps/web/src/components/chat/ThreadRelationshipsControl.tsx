@@ -759,10 +759,13 @@ export function ThreadRelationshipsPanel(props: {
     const project = projects.find((project) => project.id === node?.thread?.projectId);
     const relationshipHint = `Open ${relationship.toLowerCase()} in this chat`;
     const RelationshipPopup = agent ? ThreadHoverCardPopup : TooltipPopup;
+    const rawProjectedSubagent =
+      agent !== undefined ? projection?.subagents.find((s) => s.id === agent.id) : undefined;
     const relationshipTooltip = agent ? (
       <SubagentTooltipContent
         title={threadTitle}
         model={agent.model}
+        routing={rawProjectedSubagent?.routing}
         providerInstanceId={agent.providerInstanceId}
         origin={agent.origin}
         modelSelection={agent.modelSelection}

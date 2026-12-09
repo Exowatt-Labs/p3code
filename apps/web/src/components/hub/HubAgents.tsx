@@ -29,7 +29,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
-import { hubAgentKindLabel, type HubAgent } from "./hubAgents.logic";
+import {
+  hubAgentKindLabel,
+  shouldDisplaySubagentRouterBadge,
+  type HubAgent,
+} from "./hubAgents.logic";
 import { HubDisclosure, HubSection } from "./HubPrimitives";
 
 const MAX_ROWS = 5;
@@ -77,9 +81,10 @@ function AgentRow({
   const modelLabel = hubAgentModelLabel(agent.model, provider);
   const statusLabel = threadRelationshipStatusLabel(agent.status);
   const childThreadId = agent.childThreadId;
+  const isAttributedRouterPick = shouldDisplaySubagentRouterBadge(agent.routing);
   const subtitle = [
     hubAgentKindLabel(agent.kind),
-    modelLabel,
+    modelLabel ? (isAttributedRouterPick ? `Router: ${modelLabel}` : modelLabel) : null,
     agent.live ? (agent.progress?.trim() ?? null) : null,
   ]
     .filter((part): part is string => !!part)
@@ -165,6 +170,7 @@ function AgentRow({
         <SubagentTooltipContent
           title={agent.title}
           model={agent.model}
+          routing={agent.routing}
           providerInstanceId={agent.providerInstanceId}
           origin={agent.kind === "delegated" ? "app_owned" : "provider_native"}
           provider={provider}

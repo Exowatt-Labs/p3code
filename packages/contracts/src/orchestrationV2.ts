@@ -922,6 +922,55 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
+export const OrchestrationV2SubagentRoutingTag = Schema.Literals([
+  "stateful_root_cause",
+  "multi_file_linked",
+  "blast_radius_high",
+]);
+export type OrchestrationV2SubagentRoutingTag = typeof OrchestrationV2SubagentRoutingTag.Type;
+
+export const OrchestrationV2SubagentRoutingAttribution = Schema.Literals([
+  "attributed",
+  "unattributed",
+]);
+export type OrchestrationV2SubagentRoutingAttribution =
+  typeof OrchestrationV2SubagentRoutingAttribution.Type;
+
+export const OrchestrationV2SubagentRoutingUnattributedReason = Schema.Literals([
+  "duplicate_task_model_sibling",
+  "chain_previous_placeholder",
+  "ambiguous_pending_match",
+]);
+export type OrchestrationV2SubagentRoutingUnattributedReason =
+  typeof OrchestrationV2SubagentRoutingUnattributedReason.Type;
+
+export const OrchestrationV2SubagentRouting = Schema.Struct({
+  /** Which mechanism selected the model (`system1` judgment model or `role_rule` fallback). */
+  source: Schema.Literals(["system1", "role_rule"]),
+  /** Model tier picked by the router (`cheap` -> Qwen4, `balanced` -> Sonnet, `strong` -> Opus/Fable). */
+  tier: Schema.Literals(["cheap", "balanced", "strong"]),
+  /** Execution path picked by the router (`single` only until Cascade executor ships). */
+  path: Schema.Literals(["single", "cascade"]),
+  /**
+   * Whether this routing record is unambiguously attributed to this subagent row (`"attributed"`,
+   * default when omitted) or uncertain (`"unattributed"`, e.g. parallel siblings with identical
+   * task+model or chain `{previous}` expansion). Unattributed rows show no router badge in the UI
+   * and are marked non-training-eligible in telemetry so router training/replay skips them.
+   */
+  attribution: Schema.optional(OrchestrationV2SubagentRoutingAttribution),
+  /** Closed reason code when `attribution === "unattributed"`. */
+  unattributedReason: Schema.optional(OrchestrationV2SubagentRoutingUnattributedReason),
+  /** System-1 inference latency in milliseconds when `source === "system1"`. */
+  latencyMs: Schema.optional(NonNegativeInt),
+  /** Calibrated router confidence in [0, 1] when `source === "system1"`. */
+  confidence: Schema.optional(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** Closed enum of rare-class tags for offline replay telemetry (never free-form strings). */
+  rareClassTags: Schema.optional(Schema.Array(OrchestrationV2SubagentRoutingTag)),
+  /** Model the child would have used before routing, for privacy-clean counterfactual telemetry. */
+  baselineModel: Schema.optional(TrimmedNonEmptyString),
+});
+export type OrchestrationV2SubagentRouting = typeof OrchestrationV2SubagentRouting.Type;
+
 export const OrchestrationV2Subagent = Schema.Struct({
   id: NodeId,
   threadId: ThreadId,
@@ -939,6 +988,8 @@ export const OrchestrationV2Subagent = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
+  /** Present when the Exowatt System-1 router selected this subagent's model. */
+  routing: Schema.optional(OrchestrationV2SubagentRouting),
   completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
   completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
   // The run whose unfinished task was cancelled, committed with its Stop.
@@ -3589,6 +3640,7 @@ export const OrchestrationV2Command = Schema.Union([
     task: TrimmedNonEmptyString,
     title: Schema.optional(TrimmedNonEmptyString),
     modelSelection: ModelSelection,
+    routing: Schema.optional(OrchestrationV2SubagentRouting),
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
     workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
