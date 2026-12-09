@@ -219,6 +219,11 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattThreadHubUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattThreadHubDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattThreadIconsSubscribe]: AuthOrchestrationReadScope,
+  // exowatt: a client that can read threads may receive pushes about them.
+  [WS_METHODS.exowattPushRegisterDevice]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattPushUnregisterDevice]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattPushLevels]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattPushLog]: AuthOrchestrationReadScope,
   [WS_METHODS.orgSignInStatus]: AuthOrchestrationReadScope,
   // Signing in writes credentials and harness config on this machine.
   [WS_METHODS.orgSignInStart]: AuthSettingsWriteScope,

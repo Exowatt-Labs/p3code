@@ -469,6 +469,17 @@ import {
   ExowattThreadIconsStreamEvent,
   ExowattThreadIconsSubscribeInput,
 } from "./exowattThreadIcons.ts";
+// exowatt: direct APNs pushes (device registration, levels, push log).
+import {
+  ExowattPushDeviceResult,
+  ExowattPushError,
+  ExowattPushLogInput,
+  ExowattPushLogResult,
+  ExowattPushRegisterDeviceInput,
+  ExowattPushUnregisterDeviceInput,
+  SetPushLevelInput,
+  SetPushLevelResult,
+} from "./exowattPush.ts";
 import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
@@ -663,6 +674,10 @@ export const WS_METHODS = {
   exowattThreadHubUpsert: "exowatt.threadHub.upsert",
   exowattThreadHubDelete: "exowatt.threadHub.delete",
   exowattThreadIconsSubscribe: "exowatt.threadIcons.subscribe",
+  exowattPushRegisterDevice: "exowatt.push.registerDevice",
+  exowattPushUnregisterDevice: "exowatt.push.unregisterDevice",
+  exowattPushLevels: "exowatt.push.levels",
+  exowattPushLog: "exowatt.push.log",
   // P3: "Sign in with <organization>" (managed policy `organization.connectUrl`).
   orgSignInStatus: "orgSignIn.status",
   orgSignInStart: "orgSignIn.start",
@@ -1279,6 +1294,30 @@ export const WsExowattThreadIconsSubscribeRpc = Rpc.make(WS_METHODS.exowattThrea
   success: ExowattThreadIconsStreamEvent,
   error: Schema.Union([ExowattThreadIconsError, EnvironmentAuthorizationError]),
   stream: true,
+});
+
+export const WsExowattPushRegisterDeviceRpc = Rpc.make(WS_METHODS.exowattPushRegisterDevice, {
+  payload: ExowattPushRegisterDeviceInput,
+  success: ExowattPushDeviceResult,
+  error: Schema.Union([ExowattPushError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattPushUnregisterDeviceRpc = Rpc.make(WS_METHODS.exowattPushUnregisterDevice, {
+  payload: ExowattPushUnregisterDeviceInput,
+  success: ExowattPushDeviceResult,
+  error: Schema.Union([ExowattPushError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattPushLevelsRpc = Rpc.make(WS_METHODS.exowattPushLevels, {
+  payload: SetPushLevelInput,
+  success: SetPushLevelResult,
+  error: Schema.Union([ExowattPushError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattPushLogRpc = Rpc.make(WS_METHODS.exowattPushLog, {
+  payload: ExowattPushLogInput,
+  success: ExowattPushLogResult,
+  error: Schema.Union([ExowattPushError, EnvironmentAuthorizationError]),
 });
 
 export const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -2584,6 +2623,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattThreadHubUpsertRpc, // exowatt
   WsExowattThreadHubDeleteRpc, // exowatt
   WsExowattThreadIconsSubscribeRpc, // exowatt
+  WsExowattPushRegisterDeviceRpc, // exowatt
+  WsExowattPushUnregisterDeviceRpc, // exowatt
+  WsExowattPushLevelsRpc, // exowatt
+  WsExowattPushLogRpc, // exowatt
   WsOrgSignInStatusRpc, // P3
   WsOrgSignInStartRpc, // P3
   WsOrgSignInCancelRpc, // P3

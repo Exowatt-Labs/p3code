@@ -410,6 +410,25 @@
         }
       ],
       "pr": "#344"
+    },
+    {
+      "id": "direct-apns-push",
+      "title": "Server pushes iPhones straight to APNs on the attention scale (levels, caps, quiet hours, presence, push log), plus notify/set_push_level MCP tools",
+      "anchors": [
+        {
+          "file": "apps/server/src/server.ts",
+          "contains": ["ExowattPush.layer"]
+        },
+        {
+          "file": "apps/server/src/mcp/McpHttpServer.ts",
+          "contains": ["toolkitRegistration(PushToolkit, PushToolkitHandlersLive)"]
+        },
+        {
+          "file": "apps/server/src/ws.ts",
+          "contains": ["[WS_METHODS.exowattPushRegisterDevice]"]
+        }
+      ],
+      "pr": "#382"
     }
   ],
   "retired": [
