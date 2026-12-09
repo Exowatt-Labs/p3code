@@ -45,6 +45,8 @@ import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { runtime } from "../../lib/runtime";
 import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { isExowattPushBuild } from "../../connection/exowatt-push-registration";
+import { ExowattNotificationsScreen } from "./ExowattNotificationsScreen";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -118,6 +120,7 @@ function useNotificationsReady(): boolean {
 }
 
 export function SettingsNotificationsRouteScreen() {
+  if (isExowattPushBuild()) return <ExowattNotificationsScreen />;
   if (!hasCloudPublicConfig()) {
     return (
       <SettingsScreen title="Notifications">

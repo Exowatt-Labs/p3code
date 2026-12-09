@@ -36,6 +36,7 @@ import { usePaneRole } from "../../components/ui/Pane";
 import { I18nProvider, useGT, useLanguagePreference } from "../../i18n/I18nProvider";
 import { nativeLanguageName } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
+import { isExowattPushBuild } from "../../connection/exowatt-push-registration";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -164,7 +165,20 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+      connections={[
+        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+        // Exowatt app: direct pushes from P3 servers need no T3 Connect.
+        ...(isExowattPushBuild()
+          ? [
+              {
+                id: "SettingsNotifications",
+                icon: "bell.badge" as const,
+                label: gt("Notifications"),
+                target: "SettingsNotifications" as const,
+              },
+            ]
+          : []),
+      ]}
     />
   );
 }
