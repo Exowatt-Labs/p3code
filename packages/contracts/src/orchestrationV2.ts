@@ -929,6 +929,21 @@ export const OrchestrationV2SubagentRoutingTag = Schema.Literals([
 ]);
 export type OrchestrationV2SubagentRoutingTag = typeof OrchestrationV2SubagentRoutingTag.Type;
 
+export const OrchestrationV2SubagentRoutingAttribution = Schema.Literals([
+  "attributed",
+  "unattributed",
+]);
+export type OrchestrationV2SubagentRoutingAttribution =
+  typeof OrchestrationV2SubagentRoutingAttribution.Type;
+
+export const OrchestrationV2SubagentRoutingUnattributedReason = Schema.Literals([
+  "duplicate_task_model_sibling",
+  "chain_previous_placeholder",
+  "ambiguous_pending_match",
+]);
+export type OrchestrationV2SubagentRoutingUnattributedReason =
+  typeof OrchestrationV2SubagentRoutingUnattributedReason.Type;
+
 export const OrchestrationV2SubagentRouting = Schema.Struct({
   /** Which mechanism selected the model (`system1` judgment model or `role_rule` fallback). */
   source: Schema.Literals(["system1", "role_rule"]),
@@ -936,6 +951,15 @@ export const OrchestrationV2SubagentRouting = Schema.Struct({
   tier: Schema.Literals(["cheap", "balanced", "strong"]),
   /** Execution path picked by the router (`single` only until Cascade executor ships). */
   path: Schema.Literals(["single", "cascade"]),
+  /**
+   * Whether this routing record is unambiguously attributed to this subagent row (`"attributed"`,
+   * default when omitted) or uncertain (`"unattributed"`, e.g. parallel siblings with identical
+   * task+model or chain `{previous}` expansion). Unattributed rows show no router badge in the UI
+   * and are marked non-training-eligible in telemetry so router training/replay skips them.
+   */
+  attribution: Schema.optional(OrchestrationV2SubagentRoutingAttribution),
+  /** Closed reason code when `attribution === "unattributed"`. */
+  unattributedReason: Schema.optional(OrchestrationV2SubagentRoutingUnattributedReason),
   /** System-1 inference latency in milliseconds when `source === "system1"`. */
   latencyMs: Schema.optional(NonNegativeInt),
   /** Calibrated router confidence in [0, 1] when `source === "system1"`. */

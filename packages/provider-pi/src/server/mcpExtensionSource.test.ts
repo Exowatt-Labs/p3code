@@ -1198,4 +1198,153 @@ describe("Pi T3 extension native subagent System-1 routing", () => {
       await NodeFSP.rm(tmpDir, { recursive: true });
     }
   });
+
+  it("marks ambiguous matches unattributed (parallel identical task+model, chain {previous}, and >1 pending collision) without changing execution", async () => {
+    const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-s1-ambig-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(tmpDir, "settings.json"), JSON.stringify({}));
+      const fakeFetch: typeof fetch = async (input) => {
+        if (String(input).endsWith("/v1/judge")) {
+          return new Response(
+            JSON.stringify({
+              model: "p3-router-s1-r1",
+              tier: "cheap",
+              effort: "high",
+              path: "single",
+              confidence: 0.91,
+              min_confidence: 0.77,
+              latency_ms: 165,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        throw new Error("MCP connect skipped");
+      };
+      const ext = await loadExtension(
+        {
+          T3_MCP_URL: "http://127.0.0.1:1/mcp",
+          T3_MCP_BEARER_TOKEN: "test-token",
+          T3_PI_RUNTIME_MODE: "full-access",
+          T3_SUBAGENT_ROUTER_ENABLED: "1",
+          P3_ROLE_SUBAGENT_ROUTER: "1",
+          PI_CODING_AGENT_DIR: tmpDir,
+        },
+        fakeFetch,
+      );
+      const ctx = ext.makeCtx([{ provider: "exowatt", id: "qwen4", name: "Qwen 4" }]);
+      await ext.handlers.get("session_start")?.({}, ctx);
+
+      // Case 1: Parallel batch with a pinned Qwen sibling and an unpinned Qwen sibling sharing identical task text.
+      const dupTask = "Check every caller of resolveTarget.";
+      const parallelBatch = {
+        tasks: [
+          { name: "pinned-qwen", model: "exowatt/qwen4:high", task: dupTask },
+          { name: "auto-qwen", task: dupTask },
+        ],
+      };
+      await ext.handlers.get("tool_call")?.({ toolName: "subagent", input: parallelBatch }, ctx);
+      // Execution is untouched: auto sibling STILL runs on exowatt/qwen4:high.
+      assert.equal(parallelBatch.tasks[0]!.model, "exowatt/qwen4:high");
+      assert.equal(parallelBatch.tasks[1]!.model, "exowatt/qwen4:high");
+
+      ext.eventListeners.get("phi:subagents")?.({
+        type: "start",
+        run: {
+          runId: "run-dup-sibling",
+          name: "pinned-qwen",
+          task: dupTask,
+          model: "exowatt/qwen4:high",
+          status: "running",
+        },
+      });
+      const dupLine = ext.widgets.at(-1)!.lines[0]!;
+      assert.include(dupLine, '"attribution":"unattributed"');
+      assert.include(dupLine, '"unattributedReason":"duplicate_task_model_sibling"');
+
+      // Case 2: Chain step containing {previous} placeholder whose task text expands at runtime.
+      const chainCall: {
+        chain: Array<{ name: string; task: string; model?: string }>;
+      } = {
+        chain: [
+          { name: "step-1", task: "Collect caller list." },
+          { name: "step-2", task: "Summarize findings: {previous}" },
+        ],
+      };
+      await ext.handlers.get("tool_call")?.({ toolName: "subagent", input: chainCall }, ctx);
+      // Execution is untouched: both steps still get exowatt/qwen4:high.
+      assert.equal(chainCall.chain[0]!.model, "exowatt/qwen4:high");
+      assert.equal(chainCall.chain[1]!.model, "exowatt/qwen4:high");
+
+      // Step 1 has no placeholder -> cleanly attributed.
+      ext.eventListeners.get("phi:subagents")?.({
+        type: "start",
+        run: {
+          runId: "run-chain-1",
+          name: "step-1",
+          task: "Collect caller list.",
+          model: "exowatt/qwen4:high",
+          status: "running",
+        },
+      });
+      assert.include(ext.widgets.at(-1)!.lines[0]!, '"attribution":"attributed"');
+
+      // Step 2 has {previous} expanded by Phi -> matched as unattributed (no UI label, skipped by training).
+      ext.eventListeners.get("phi:subagents")?.({
+        type: "start",
+        run: {
+          runId: "run-chain-2",
+          name: "step-2",
+          task: "Summarize findings: Found 3 callers in OrchestratorMcpService.ts",
+          model: "exowatt/qwen4:high",
+          status: "running",
+        },
+      });
+      const chainLine = ext.widgets.at(-1)!.lines[0]!;
+      assert.include(chainLine, '"runId":"run-chain-2"');
+      assert.include(chainLine, '"attribution":"unattributed"');
+      assert.include(chainLine, '"unattributedReason":"chain_previous_placeholder"');
+
+      // Case 3: >1 unconsumed pending decisions for the same (task, model) across separate calls.
+      const repeatedTask = "Audit lock ordering.";
+      const callA: Record<string, unknown> = { name: "a", task: repeatedTask };
+      const callB: Record<string, unknown> = { name: "b", task: repeatedTask };
+      await ext.handlers.get("tool_call")?.({ toolName: "subagent", input: callA }, ctx);
+      await ext.handlers.get("tool_call")?.({ toolName: "subagent", input: callB }, ctx);
+      assert.equal(callA.model, "exowatt/qwen4:high");
+      assert.equal(callB.model, "exowatt/qwen4:high");
+
+      ext.eventListeners.get("phi:subagents")?.({
+        type: "start",
+        run: {
+          runId: "run-col-1",
+          name: "a",
+          task: repeatedTask,
+          model: "exowatt/qwen4",
+          status: "running",
+        },
+      });
+      assert.include(ext.widgets.at(-1)!.lines[0]!, '"attribution":"unattributed"');
+      assert.include(
+        ext.widgets.at(-1)!.lines[0]!,
+        '"unattributedReason":"ambiguous_pending_match"',
+      );
+      ext.eventListeners.get("phi:subagents")?.({
+        type: "start",
+        run: {
+          runId: "run-col-2",
+          name: "b",
+          task: repeatedTask,
+          model: "exowatt/qwen4",
+          status: "running",
+        },
+      });
+      assert.include(ext.widgets.at(-1)!.lines[0]!, '"attribution":"unattributed"');
+      assert.include(
+        ext.widgets.at(-1)!.lines[0]!,
+        '"unattributedReason":"ambiguous_pending_match"',
+      );
+    } finally {
+      await NodeFSP.rm(tmpDir, { recursive: true });
+    }
+  });
 });

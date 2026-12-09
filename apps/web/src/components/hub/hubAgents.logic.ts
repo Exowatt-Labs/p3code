@@ -58,6 +58,12 @@ const iso = (value: DateTime.Utc | null): string | null =>
   value === null ? null : DateTime.formatIso(value);
 
 /** A child thread's own latest run, in subagent status terms. */
+export function shouldDisplaySubagentRouterBadge(
+  routing: OrchestrationV2Subagent["routing"] | undefined,
+): boolean {
+  return routing !== undefined && routing.attribution !== "unattributed";
+}
+
 export function hubAgentStatusFromRun(status: string | null | undefined): HubAgentStatus {
   switch (status) {
     case "preparing":

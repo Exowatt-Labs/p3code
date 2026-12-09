@@ -472,7 +472,17 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // so non-Phi Pi sessions cannot bypass Settings > Labs. Never overrides explicit pins or
   // global/project subagents.models policy; only picks models verified in ctx.modelRegistry.
   const routedSubagentsByExactTask = new Map<string, Array<Record<string, unknown>>>();
+  const pendingChainUnattributed: Array<{
+    readonly modelSlug: string;
+    readonly taskPrefix: string;
+    readonly routing: Record<string, unknown>;
+  }> = [];
   const routingByRunId = new Map<string, Record<string, unknown>>();
+  const stripEffortSuffix = (rawModel: string) => {
+    const trimmed = rawModel.trim();
+    const colon = trimmed.lastIndexOf(":");
+    return colon > trimmed.lastIndexOf("/") ? trimmed.slice(0, colon) : trimmed;
+  };
   const isSubagentRouterEnabled = () => {
     const envOverride = (env("P3_ROLE_SUBAGENT_ROUTER") ?? "").trim().toLowerCase();
     const settingFlag = (env(SUBAGENT_ROUTER_ENABLED_ENV) ?? "").trim().toLowerCase();
@@ -605,37 +615,147 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
         if (!policy.defaultModel) {
           const repo = cwd ? NodePath.basename(cwd) : undefined;
           const baselineModel = ctx.model ? (ctx.model.provider + "/" + ctx.model.id) : undefined;
-          const routeOne = async (item: Record<string, any>) => {
-            if (!item || typeof item !== "object" || typeof item.task !== "string") return;
-            // Explicit pin/agent: do not route (routed keys include model slug so siblings stay isolated).
+          const toUnattributedRouting = (
+            routingMeta: Record<string, unknown>,
+            reason: "duplicate_task_model_sibling" | "chain_previous_placeholder" | "ambiguous_pending_match",
+          ) => ({
+            ...routingMeta,
+            attribution: "unattributed",
+            unattributedReason: reason,
+          });
+          const resolveItemModelSlug = (item: Record<string, any>) =>
+            typeof item.model === "string" && item.model.trim()
+              ? stripEffortSuffix(item.model)
+              : baselineModel;
+          const routeOne = async (
+            item: Record<string, any>,
+            isChainStep: boolean,
+          ): Promise<{
+            readonly item: Record<string, any>;
+            readonly task: string;
+            readonly modelSlug: string;
+            readonly routingMeta: Record<string, unknown>;
+            readonly hasPreviousPlaceholder: boolean;
+          } | undefined> => {
+            if (!item || typeof item !== "object" || typeof item.task !== "string") return undefined;
+            // Explicit pin/agent: do not route (execution untouched).
             if (item.model || item.agent) {
-              return;
+              return undefined;
             }
             const itemName = typeof item.name === "string" ? item.name : undefined;
             const judged = await judgeSubagentTask(item.task, itemName, repo);
-            if (!judged) return;
+            if (!judged) return undefined;
             const slug = matchAvailableRegistryModel(ctx, judged.tier, judged.effort, policy.allow);
-            if (!slug) return;
+            if (!slug) return undefined;
             item.model = slug + ":" + judged.effort;
             const routingMeta = {
               source: "system1",
               tier: judged.tier,
               path: "single",
+              attribution: "attributed",
               ...(judged.latencyMs === undefined ? {} : { latencyMs: judged.latencyMs }),
               confidence: judged.confidence,
               ...(judged.rareClassTags.length > 0 ? { rareClassTags: judged.rareClassTags } : {}),
               ...(baselineModel ? { baselineModel } : {}),
             };
-            // Correlate by exact task + routed model slug (not mutable display name, which Phi
-            // replaces for unnamed runs with e.g. "qwen4 high" or uniquifies with " #2").
-            const routeKey = JSON.stringify([item.task, slug]);
-            const queue = routedSubagentsByExactTask.get(routeKey) ?? [];
-            queue.push(routingMeta);
-            routedSubagentsByExactTask.set(routeKey, queue);
+            return {
+              item,
+              task: item.task,
+              modelSlug: slug,
+              routingMeta,
+              hasPreviousPlaceholder: isChainStep && item.task.includes("{previous}"),
+            };
           };
-          if (typeof input.task === "string") await routeOne(input);
-          else if (Array.isArray(input.tasks)) await Promise.all(input.tasks.map((t: any) => routeOne(t)));
-          else if (Array.isArray(input.chain)) await Promise.all(input.chain.map((t: any) => routeOne(t)));
+          const enqueueDecision = (
+            task: string,
+            modelSlug: string,
+            routingMeta: Record<string, unknown>,
+            hasPreviousPlaceholder: boolean,
+          ) => {
+            if (hasPreviousPlaceholder) {
+              const prefix = task.slice(0, task.indexOf("{previous}"));
+              pendingChainUnattributed.push({
+                modelSlug,
+                taskPrefix: prefix,
+                routing: toUnattributedRouting(routingMeta, "chain_previous_placeholder"),
+              });
+              return;
+            }
+            const routeKey = JSON.stringify([task, modelSlug]);
+            const existing = routedSubagentsByExactTask.get(routeKey);
+            if (existing !== undefined && existing.length > 0) {
+              // More than one pending decision shares (task, modelSlug): mark all ambiguous so we never guess.
+              const marked = existing.map((entry) =>
+                entry.attribution === "unattributed"
+                  ? entry
+                  : toUnattributedRouting(entry, "ambiguous_pending_match"),
+              );
+              marked.push(toUnattributedRouting(routingMeta, "ambiguous_pending_match"));
+              routedSubagentsByExactTask.set(routeKey, marked);
+              return;
+            }
+            routedSubagentsByExactTask.set(routeKey, [routingMeta]);
+          };
+          if (typeof input.task === "string") {
+            const routed = await routeOne(input, false);
+            if (routed) {
+              enqueueDecision(routed.task, routed.modelSlug, routed.routingMeta, false);
+            }
+          } else if (Array.isArray(input.tasks)) {
+            const results = await Promise.all(
+              input.tasks.map((t: any) => routeOne(t, false)),
+            );
+            // Count every sibling in this parallel batch by (task, effectiveModelSlug), including
+            // explicitly pinned siblings, so a pinned + routed sibling sharing task+model is detected.
+            const siblingCounts = new Map<string, number>();
+            for (const rawItem of input.tasks) {
+              if (!rawItem || typeof rawItem !== "object" || typeof rawItem.task !== "string") continue;
+              const slug = resolveItemModelSlug(rawItem);
+              if (!slug) continue;
+              const k = JSON.stringify([rawItem.task, slug]);
+              siblingCounts.set(k, (siblingCounts.get(k) ?? 0) + 1);
+            }
+            for (const routed of results) {
+              if (!routed) continue;
+              const k = JSON.stringify([routed.task, routed.modelSlug]);
+              const isDuplicateSibling = (siblingCounts.get(k) ?? 0) > 1;
+              enqueueDecision(
+                routed.task,
+                routed.modelSlug,
+                isDuplicateSibling
+                  ? toUnattributedRouting(routed.routingMeta, "duplicate_task_model_sibling")
+                  : routed.routingMeta,
+                false,
+              );
+            }
+          } else if (Array.isArray(input.chain)) {
+            const results = await Promise.all(
+              input.chain.map((t: any) => routeOne(t, true)),
+            );
+            // Check duplicate (task, modelSlug) across non-placeholder chain steps as well.
+            const stepCounts = new Map<string, number>();
+            for (const rawItem of input.chain) {
+              if (!rawItem || typeof rawItem !== "object" || typeof rawItem.task !== "string") continue;
+              if (rawItem.task.includes("{previous}")) continue;
+              const slug = resolveItemModelSlug(rawItem);
+              if (!slug) continue;
+              const k = JSON.stringify([rawItem.task, slug]);
+              stepCounts.set(k, (stepCounts.get(k) ?? 0) + 1);
+            }
+            for (const routed of results) {
+              if (!routed) continue;
+              const k = JSON.stringify([routed.task, routed.modelSlug]);
+              const isDuplicate = !routed.hasPreviousPlaceholder && (stepCounts.get(k) ?? 0) > 1;
+              enqueueDecision(
+                routed.task,
+                routed.modelSlug,
+                isDuplicate
+                  ? toUnattributedRouting(routed.routingMeta, "duplicate_task_model_sibling")
+                  : routed.routingMeta,
+                routed.hasPreviousPlaceholder,
+              );
+            }
+          }
         }
       }
     }
@@ -866,15 +986,26 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (run.routing !== undefined) return run;
     let routing = routingByRunId.get(id);
     if (routing === undefined && typeof run.task === "string" && typeof run.model === "string") {
-      const rawModel = run.model;
-      const colon = rawModel.lastIndexOf(":");
-      const modelSlug = colon > rawModel.lastIndexOf("/") ? rawModel.slice(0, colon) : rawModel;
+      const modelSlug = stripEffortSuffix(run.model);
       const routeKey = JSON.stringify([run.task, modelSlug]);
       const queue = routedSubagentsByExactTask.get(routeKey);
       if (queue && queue.length > 0) {
         routing = queue.shift();
         if (queue.length === 0) routedSubagentsByExactTask.delete(routeKey);
         if (routing !== undefined) routingByRunId.set(id, routing);
+      } else if (pendingChainUnattributed.length > 0) {
+        // Chain step whose {previous} placeholder was expanded by Phi: match as unattributed so
+        // telemetry records the unattributed share while UI hides the badge and training skips it.
+        const idx = pendingChainUnattributed.findIndex(
+          (entry) => entry.modelSlug === modelSlug && (entry.taskPrefix === "" || (run.task as string).startsWith(entry.taskPrefix)),
+        );
+        if (idx >= 0) {
+          const [matched] = pendingChainUnattributed.splice(idx, 1);
+          if (matched) {
+            routing = matched.routing;
+            routingByRunId.set(id, routing);
+          }
+        }
       }
     }
     return routing === undefined ? run : { ...run, routing };

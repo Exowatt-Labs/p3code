@@ -3,7 +3,10 @@
  *
  * @module DelegatedTaskAnalytics
  */
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2SubagentRouting,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -50,6 +53,105 @@ export function safeTelemetryModel(
   return APPROVED_ROUTER_MODELS.has(normalized.toLowerCase())
     ? normalized.toLowerCase()
     : undefined;
+}
+
+export interface RouterTelemetryProperties {
+  readonly routerSource: OrchestrationV2SubagentRouting["source"];
+  readonly routerTier: OrchestrationV2SubagentRouting["tier"];
+  readonly routerPath: OrchestrationV2SubagentRouting["path"];
+  readonly routerAttribution: "attributed" | "unattributed";
+  readonly routerTrainingEligible: boolean;
+  readonly routerUnattributedReason?: OrchestrationV2SubagentRouting["unattributedReason"];
+  readonly routerLatencyMs?: number;
+  readonly routerConfidence?: number;
+  readonly routerBaselineModel?: string;
+  readonly routerRareClassTags?: ReadonlyArray<string>;
+}
+
+export interface RouterTelemetrySummary {
+  readonly totalRouted: number;
+  readonly attributedCount: number;
+  readonly unattributedCount: number;
+  readonly unattributedShare: number;
+  readonly trainingEligibleCount: number;
+  readonly unattributedByReason: Readonly<Record<string, number>>;
+}
+
+/**
+ * Build the privacy-clean telemetry payload for a routed subagent.
+ * Unattributed rows (`attribution === "unattributed"`) are explicitly marked
+ * `routerTrainingEligible: false` so offline training and replay pipelines skip them.
+ */
+export function buildRouterTelemetryProperties(
+  routing: OrchestrationV2SubagentRouting,
+  safeBaselineModel: string | undefined,
+): RouterTelemetryProperties {
+  const attribution = routing.attribution ?? "attributed";
+  const trainingEligible = attribution === "attributed";
+  return {
+    routerSource: routing.source,
+    routerTier: routing.tier,
+    routerPath: routing.path,
+    routerAttribution: attribution,
+    routerTrainingEligible: trainingEligible,
+    ...(attribution === "unattributed" && routing.unattributedReason !== undefined
+      ? { routerUnattributedReason: routing.unattributedReason }
+      : {}),
+    ...(routing.latencyMs === undefined ? {} : { routerLatencyMs: routing.latencyMs }),
+    ...(routing.confidence === undefined ? {} : { routerConfidence: routing.confidence }),
+    ...(safeBaselineModel === undefined ? {} : { routerBaselineModel: safeBaselineModel }),
+    ...(routing.rareClassTags === undefined || routing.rareClassTags.length === 0
+      ? {}
+      : { routerRareClassTags: routing.rareClassTags }),
+  };
+}
+
+/** True iff a recorded router telemetry event is unambiguously attributed and eligible for training/replay. */
+export function isRouterTelemetryTrainingEligible(
+  record: Readonly<Record<string, unknown>>,
+): boolean {
+  if (record.routerAttribution === "unattributed" || record.routerTrainingEligible === false) {
+    return false;
+  }
+  return record.routerSource === "system1" || record.routerSource === "role_rule";
+}
+
+/** Summarize routed telemetry records, including the unattributed share to inform upstream Phi correlation priority. */
+export function summarizeRouterTelemetry(
+  records: ReadonlyArray<Readonly<Record<string, unknown>>>,
+): RouterTelemetrySummary {
+  let totalRouted = 0;
+  let attributedCount = 0;
+  let unattributedCount = 0;
+  let trainingEligibleCount = 0;
+  const unattributedByReason: Record<string, number> = {};
+
+  for (const record of records) {
+    if (record.routerSource !== "system1" && record.routerSource !== "role_rule") continue;
+    totalRouted += 1;
+    if (record.routerAttribution === "unattributed" || record.routerTrainingEligible === false) {
+      unattributedCount += 1;
+      const reason =
+        typeof record.routerUnattributedReason === "string"
+          ? record.routerUnattributedReason
+          : "unknown";
+      unattributedByReason[reason] = (unattributedByReason[reason] ?? 0) + 1;
+    } else {
+      attributedCount += 1;
+      if (isRouterTelemetryTrainingEligible(record)) {
+        trainingEligibleCount += 1;
+      }
+    }
+  }
+
+  return {
+    totalRouted,
+    attributedCount,
+    unattributedCount,
+    unattributedShare: totalRouted === 0 ? 0 : unattributedCount / totalRouted,
+    trainingEligibleCount,
+    unattributedByReason,
+  };
 }
 
 type SubagentEvent = Extract<OrchestrationV2DomainEvent, { readonly type: "subagent.updated" }>;
@@ -117,27 +219,10 @@ const make = Effect.gen(function* () {
         ...(cross === undefined ? {} : { crossProvider: cross }),
         ...(task.completionWake === undefined ? {} : { completionWake: task.completionWake }),
         ...(durationSeconds === undefined ? {} : { durationSeconds }),
-        // Privacy-clean router decision + outcome + timing + closed-enum rare-class tags (no prompt/file/name/custom aliases).
+        // Privacy-clean router decision + outcome + timing + closed-enum rare-class tags + attribution (no prompt/file/name/custom aliases).
         ...(task.routing === undefined
           ? {}
-          : {
-              routerSource: task.routing.source,
-              routerTier: task.routing.tier,
-              routerPath: task.routing.path,
-              ...(task.routing.latencyMs === undefined
-                ? {}
-                : { routerLatencyMs: task.routing.latencyMs }),
-              ...(task.routing.confidence === undefined
-                ? {}
-                : { routerConfidence: task.routing.confidence }),
-              ...(safeBaselineModel === undefined
-                ? {}
-                : { routerBaselineModel: safeBaselineModel }),
-              ...(task.routing.rareClassTags === undefined ||
-              task.routing.rareClassTags.length === 0
-                ? {}
-                : { routerRareClassTags: task.routing.rareClassTags }),
-            }),
+          : buildRouterTelemetryProperties(task.routing, safeBaselineModel)),
       });
       // Only after recording: a failed lookup leaves the next final update to report it.
       reported.add(task.id);

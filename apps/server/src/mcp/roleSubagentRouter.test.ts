@@ -296,6 +296,7 @@ describe("roleSubagentRouter", () => {
       source: "system1",
       tier: "strong",
       path: "single",
+      attribution: "attributed",
       latencyMs: 175,
       confidence: 0.88,
       rareClassTags: ["blast_radius_high", "stateful_root_cause"],

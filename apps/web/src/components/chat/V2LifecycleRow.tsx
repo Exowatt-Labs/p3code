@@ -465,7 +465,9 @@ function SubagentTimelineLink(props: {
           <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {props.title}
           </span>
-          {agent?.routing !== undefined && agent.model ? (
+          {agent?.routing !== undefined &&
+          agent.routing.attribution !== "unattributed" &&
+          agent.model ? (
             <span
               className="shrink-0 text-2xs text-muted-foreground"
               data-subagent-router-pick={agent.model}

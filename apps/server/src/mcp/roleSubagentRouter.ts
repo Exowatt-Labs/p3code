@@ -541,6 +541,7 @@ export function toSubagentRoutingMetadata(
     source: decision.source,
     tier: decision.tier,
     path: decision.path,
+    attribution: "attributed",
     ...(decision.latencyMs === undefined
       ? {}
       : { latencyMs: Math.max(0, Math.round(decision.latencyMs)) }),
