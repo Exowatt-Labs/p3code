@@ -62,8 +62,12 @@ export const DEFAULT_SYSTEM1_ROUTER_URL = "https://router-s1.dev.exowatt.com";
 const DEFAULT_SYSTEM1_TIMEOUT_MS = 1_200;
 /** Minimum calibrated confidence below which the router considers itself unsure and falls back to baseline. */
 export const MIN_SYSTEM1_CONFIDENCE = 0.55;
+/** Minimum per-head confidence floor below which the router considers itself unsure and falls back. */
+export const MIN_SYSTEM1_HEAD_CONFIDENCE = 0.45;
 /** Approved System-1 release validated by the kill test (`KILLTEST_REPORT.md`). */
 export const APPROVED_SYSTEM1_MODEL = "p3-router-s1-r1";
+
+const DISALLOWED_VENDOR_PATTERN = /\b(openai|gpt-)\b|openai-codex/iu;
 
 const APPROVED_RARE_CLASS_TAGS: ReadonlySet<OrchestrationV2SubagentRoutingTag> = new Set([
   "stateful_root_cause",
@@ -174,12 +178,14 @@ export function isModelAllowedBySubagentPolicy(
 }
 
 /**
- * Parse Phi's subagent model pin / allow-list policy from settings JSON + env
- * (`PHI_SUBAGENT_MODEL_DEFAULT`, `PHI_SUBAGENT_MODEL_ALLOW`, and `settings.json` `subagents.models`).
+ * Parse Phi's subagent model pin / allow-list policy by merging global settings, optional
+ * project settings (`<cwd>/.pi/settings.json`, overriding global), and env vars on top
+ * (`PHI_SUBAGENT_MODEL_DEFAULT`, `PHI_SUBAGENT_MODEL_ALLOW`).
  */
 export function parseSubagentModelPolicy(
   settingsJson: string | undefined,
   env: Readonly<Record<string, string | undefined>> = globalThis.process.env,
+  projectSettingsJson?: string | undefined,
 ): SubagentModelPolicy {
   const splitList = (value: string) =>
     value
@@ -187,50 +193,64 @@ export function parseSubagentModelPolicy(
       .map((part) => part.trim())
       .filter(Boolean);
 
-  let settingsDefault: string | undefined;
-  let settingsAllow: string[] = [];
-  if (settingsJson !== undefined) {
+  const readLayer = (raw: string | undefined) => {
+    let defaultModel: string | undefined;
+    let allow: string[] | undefined;
+    if (raw === undefined) return { defaultModel, allow };
     try {
-      const parsed = JSON.parse(settingsJson) as {
+      const parsed = JSON.parse(raw) as {
         readonly subagents?: {
           readonly models?: { readonly default?: unknown; readonly allow?: unknown };
         };
       };
       const models = parsed?.subagents?.models;
       if (typeof models?.default === "string" && models.default.trim().length > 0) {
-        settingsDefault = models.default.trim();
+        defaultModel = models.default.trim();
       }
       if (Array.isArray(models?.allow)) {
-        settingsAllow = models.allow
+        allow = models.allow
           .filter((item): item is string => typeof item === "string")
           .flatMap(splitList);
       }
     } catch {
-      // Malformed settings file means no user pin/allow-list configured.
+      // Malformed settings file layer is ignored cleanly.
     }
-  }
+    return { defaultModel, allow };
+  };
 
+  const globalLayer = readLayer(settingsJson);
+  const projectLayer = readLayer(projectSettingsJson);
   const envDefault = env.PHI_SUBAGENT_MODEL_DEFAULT?.trim();
   const envAllow = env.PHI_SUBAGENT_MODEL_ALLOW?.trim();
-  const defaultModel = envDefault || settingsDefault || undefined;
-  const allow = envAllow ? splitList(envAllow) : settingsAllow;
+  const defaultModel =
+    envDefault || projectLayer.defaultModel || globalLayer.defaultModel || undefined;
+  const allow = envAllow ? splitList(envAllow) : (projectLayer.allow ?? globalLayer.allow ?? []);
   return {
     ...(defaultModel === undefined ? {} : { defaultModel }),
     allow,
   };
 }
 
-/** Effect-native reader for Phi's subagent model policy (never fails). */
+/** Effect-native reader for Phi's global + project subagent model policy (never fails). */
 export const readSubagentModelPolicyEffect = Effect.fn(
   "roleSubagentRouter.readSubagentModelPolicy",
-)(function* (env: Readonly<Record<string, string | undefined>> = globalThis.process.env) {
+)(function* (
+  cwd?: string | undefined,
+  env: Readonly<Record<string, string | undefined>> = globalThis.process.env,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const agentDir = env.PI_CODING_AGENT_DIR?.trim() || path.join(NodeOS.homedir(), ".pi", "agent");
-  const raw = yield* fs
+  const globalRaw = yield* fs
     .readFileString(path.join(agentDir, "settings.json"))
     .pipe(Effect.orElseSucceed(() => undefined));
-  return parseSubagentModelPolicy(raw, env);
+  const projectRaw =
+    cwd !== undefined && cwd.trim().length > 0
+      ? yield* fs
+          .readFileString(path.join(cwd, ".pi", "settings.json"))
+          .pipe(Effect.orElseSucceed(() => undefined))
+      : undefined;
+  return parseSubagentModelPolicy(globalRaw, env, projectRaw);
 });
 
 /** Parse `provider/model[:effort]` from a pinned default policy string. */
@@ -306,6 +326,8 @@ function matchAdvertisedModel(
       readonly optionSelection: ProviderOptionSelection | undefined;
     }
   | undefined {
+  // Never match OpenAI / GPT models or arbitrary custom aliases masquerading via display name.
+  const eligible = models.filter((m) => !DISALLOWED_VENDOR_PATTERN.test(m.slug));
   const tryMatch = (candidate: ServerProviderModel) => {
     const eff = resolveEffortOption(candidate, preferredEffort, requireExactHigh);
     if (!eff.supported) return undefined;
@@ -317,16 +339,14 @@ function matchAdvertisedModel(
 
   for (const matcher of matchers) {
     const needle = matcher.toLowerCase();
-    const exact = models.find((m) => m.slug.toLowerCase() === needle);
+    const exact = eligible.find((m) => m.slug.toLowerCase() === needle);
     if (exact !== undefined) {
       const resolved = tryMatch(exact);
       if (resolved !== undefined) return resolved;
     }
-    for (const candidate of models) {
-      if (
-        candidate.slug.toLowerCase().includes(needle) ||
-        candidate.name.toLowerCase().includes(needle)
-      ) {
+    // Match canonical slug only (never free-form display names that might hide another vendor).
+    for (const candidate of eligible) {
+      if (candidate.slug.toLowerCase().includes(needle)) {
         const resolved = tryMatch(candidate);
         if (resolved !== undefined) return resolved;
       }
@@ -490,7 +510,10 @@ export async function resolveSystem1SubagentRoute(input: {
     if (judged === undefined) return undefined;
     // Unsure check: require both mean confidence and per-head min_confidence (when reported) to clear the floor.
     if (judged.confidence < minConf) return undefined;
-    if (judged.min_confidence !== undefined && judged.min_confidence < minConf - 0.1) {
+    if (
+      judged.min_confidence !== undefined &&
+      judged.min_confidence < MIN_SYSTEM1_HEAD_CONFIDENCE
+    ) {
       return undefined;
     }
     // Enforce Goal 4 invariants:

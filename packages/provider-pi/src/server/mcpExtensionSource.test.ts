@@ -901,25 +901,89 @@ describe("Pi T3 extension native subagent System-1 routing", () => {
         await ext.handlers.get("tool_call")?.({ toolName: "subagent", input }, ctx);
         assert.equal(input.model, "exowatt/qwen4:high");
 
-        // Emitting phi:subagents end flushes the routing metadata on the widget line for PiAdapterV2!
+        // Emitting phi:subagents start flushes immediately with routing metadata while status === "running"!
         ext.eventListeners.get("phi:subagents")?.({
-          type: "end",
+          type: "start",
           run: {
             runId: "r-1",
             name: "audit-callers",
             task: input.task,
             model: "exowatt/qwen4",
-            status: "done",
+            status: "running",
           },
         });
         assert.isAtLeast(ext.widgets.length, 1);
         const line = ext.widgets.at(-1)!.lines[0]!;
+        assert.include(line, '"status":"running"');
         assert.include(line, '"routing":{"source":"system1","tier":"cheap","path":"single"');
+
+        // Ending r-1 clears state so a later explicitly pinned run with the same name never inherits routing!
+        ext.eventListeners.get("phi:subagents")?.({
+          type: "end",
+          run: { runId: "r-1", name: "audit-callers", task: input.task, status: "done" },
+        });
+        const pinned: Record<string, unknown> = {
+          name: "audit-callers",
+          model: "exowatt-1m/claude-opus-5-5:high",
+          task: input.task,
+        };
+        await ext.handlers.get("tool_call")?.({ toolName: "subagent", input: pinned }, ctx);
+        assert.equal(pinned.model, "exowatt-1m/claude-opus-5-5:high");
+        const beforeWidgets = ext.widgets.length;
+        ext.eventListeners.get("phi:subagents")?.({
+          type: "start",
+          run: {
+            runId: "r-2",
+            name: "audit-callers",
+            task: pinned.task,
+            model: "exowatt-1m/claude-opus-5-5",
+            status: "running",
+          },
+        });
+        // Unrouted pinned run does not trigger an immediate routed flush (no stale routing attached).
+        assert.equal(ext.widgets.length, beforeWidgets);
       } finally {
         ext.cleanup();
       }
     } finally {
       await NodeFSP.rm(tmpDir, { recursive: true });
+    }
+  });
+
+  it("respects project-level .pi/settings.json default pins and allow-lists over global settings", async () => {
+    const tmpGlobal = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-s1-global-"));
+    const tmpProject = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-s1-proj-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(tmpGlobal, "settings.json"), JSON.stringify({}));
+      await NodeFSP.mkdir(NodePath.join(tmpProject, ".pi"), { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(tmpProject, ".pi", "settings.json"),
+        JSON.stringify({ subagents: { models: { default: "exowatt-1m/claude-opus-5-5:high" } } }),
+      );
+      let called = false;
+      const ext = await loadExtension(
+        {
+          T3_PI_RUNTIME_MODE: "full-access",
+          T3_SUBAGENT_ROUTER_ENABLED: "1",
+          P3_ROLE_SUBAGENT_ROUTER: "1",
+          PI_CODING_AGENT_DIR: tmpGlobal,
+        },
+        async () => {
+          called = true;
+          return new Response("{}", { status: 200 });
+        },
+      );
+      const ctx = {
+        ...ext.makeCtx([{ provider: "exowatt", id: "qwen4", name: "Qwen 4" }]),
+        cwd: tmpProject,
+      };
+      const input: Record<string, unknown> = { name: "proj-pin", task: "Find callers." };
+      await ext.handlers.get("tool_call")?.({ toolName: "subagent", input }, ctx);
+      assert.isUndefined(input.model);
+      assert.isFalse(called);
+    } finally {
+      await NodeFSP.rm(tmpGlobal, { recursive: true });
+      await NodeFSP.rm(tmpProject, { recursive: true });
     }
   });
 

@@ -71,6 +71,8 @@ const DEFAULT_SYSTEM1_ROUTER_URL = "https://router-s1.dev.exowatt.com";
 const APPROVED_SYSTEM1_MODEL = "p3-router-s1-r1";
 const SYSTEM1_TIMEOUT_MS = 1200;
 const SYSTEM1_MIN_CONFIDENCE = 0.55;
+const SYSTEM1_MIN_HEAD_CONFIDENCE = 0.45;
+const DISALLOWED_VENDOR_PATTERN = /\b(openai|gpt-)\b|openai-codex/i;
 const APPROVED_RARE_CLASS_TAGS = new Set(["stateful_root_cause", "multi_file_linked", "blast_radius_high"]);
 const TIER_MODEL_MATCHERS: Record<"cheap" | "balanced" | "strong", ReadonlyArray<string>> = {
   cheap: ["exowatt/qwen4", "qwen4"],
@@ -464,11 +466,13 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   };
 
   // Exowatt System-1 subagent router for native Phi \`subagent\` tool calls.
-  // ON by default unless turned off via T3 ServerSettings (T3_SUBAGENT_ROUTER_ENABLED=0) OR
-  // P3_ROLE_SUBAGENT_ROUTER=0. Either explicit off-switch wins. Never overrides explicit
-  // model/agent pins, subagents.models.default, or subagents.models.allow. Only picks models
-  // verified present in ctx.modelRegistry; fails open cleanly otherwise.
-  const routedSubagents = new Map<string, Record<string, unknown>>();
+  // Controlled by server-injected T3_SUBAGENT_ROUTER_ENABLED (PhiAdapterV2 passes 1/0 from
+  // ServerSettings.exowattSubagentRouterEnabled) and P3_ROLE_SUBAGENT_ROUTER kill-switch.
+  // Fails closed when T3_SUBAGENT_ROUTER_ENABLED is not "1" unless explicitly enabled by env,
+  // so non-Phi Pi sessions cannot bypass Settings > Labs. Never overrides explicit pins or
+  // global/project subagents.models policy; only picks models verified in ctx.modelRegistry.
+  const routedSubagentsByExactTask = new Map<string, Array<Record<string, unknown>>>();
+  const routingByRunId = new Map<string, Record<string, unknown>>();
   const isSubagentRouterEnabled = () => {
     const envOverride = (env("P3_ROLE_SUBAGENT_ROUTER") ?? "").trim().toLowerCase();
     const settingFlag = (env(SUBAGENT_ROUTER_ENABLED_ENV) ?? "").trim().toLowerCase();
@@ -480,27 +484,32 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
     if (envOverride === "1" || envOverride === "true" || envOverride === "on") return true;
     if (env("VITEST") === "true" || env("NODE_ENV") === "test") return false;
-    return true;
+    return settingFlag === "1" || settingFlag === "true" || settingFlag === "on";
   };
   const globMatches = (pattern: string, value: string) =>
     new RegExp("^" + pattern.split("*").map((p) => p.replace(/[.+?^\${}()|[\\]\\\\]/g, "\\\\$&")).join(".*") + "$", "i").test(value);
-  const readPhiSubagentPolicy = () => {
-    let defaultModel: string | undefined;
-    let allow: string[] = [];
+  const readPhiSubagentPolicy = (cwd?: string) => {
+    const readLayer = (filePath: string) => {
+      let defaultModel: string | undefined;
+      let allow: string[] | undefined;
+      try {
+        const parsed = JSON.parse(NodeFS.readFileSync(filePath, "utf8"));
+        const models = parsed?.subagents?.models;
+        if (typeof models?.default === "string" && models.default.trim()) defaultModel = models.default.trim();
+        if (Array.isArray(models?.allow)) {
+          allow = models.allow.filter((x: unknown): x is string => typeof x === "string").flatMap((s: string) => s.split(",").map((p) => p.trim()).filter(Boolean));
+        }
+      } catch {}
+      return { defaultModel, allow };
+    };
     const agentDir = env("PI_CODING_AGENT_DIR") ?? NodePath.join(NodeOs.homedir(), ".pi", "agent");
-    try {
-      const parsed = JSON.parse(NodeFS.readFileSync(NodePath.join(agentDir, "settings.json"), "utf8"));
-      const models = parsed?.subagents?.models;
-      if (typeof models?.default === "string" && models.default.trim()) defaultModel = models.default.trim();
-      if (Array.isArray(models?.allow)) {
-        allow = models.allow.filter((x: unknown): x is string => typeof x === "string").flatMap((s: string) => s.split(",").map((p) => p.trim()).filter(Boolean));
-      }
-    } catch {}
+    const globalLayer = readLayer(NodePath.join(agentDir, "settings.json"));
+    const projectLayer = cwd ? readLayer(NodePath.join(cwd, ".pi", "settings.json")) : { defaultModel: undefined, allow: undefined };
     const envDef = env("PHI_SUBAGENT_MODEL_DEFAULT")?.trim();
     const envAllow = env("PHI_SUBAGENT_MODEL_ALLOW")?.trim();
     return {
-      defaultModel: envDef || defaultModel,
-      allow: envAllow ? envAllow.split(",").map((p) => p.trim()).filter(Boolean) : allow,
+      defaultModel: envDef || projectLayer.defaultModel || globalLayer.defaultModel,
+      allow: envAllow ? envAllow.split(",").map((p) => p.trim()).filter(Boolean) : (projectLayer.allow ?? globalLayer.allow ?? []),
     };
   };
   const isAllowedByPhiPolicy = (modelSlug: string, effort: string, allow: string[]) => {
@@ -536,14 +545,16 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     // Never inject a hardcoded slug unless verified available in this Phi session's registry.
     if (!Array.isArray(available) || available.length === 0) return undefined;
     const candidates = available
-      .filter((m): m is { provider: string; id: string; name?: string } => typeof m?.provider === "string" && typeof m?.id === "string")
-      .map((m) => ({ slug: m.provider + "/" + m.id, name: typeof m.name === "string" ? m.name : m.id }));
+      .filter((m): m is { provider: string; id: string } => typeof m?.provider === "string" && typeof m?.id === "string")
+      .map((m) => m.provider + "/" + m.id)
+      // Never select OpenAI/GPT models; match canonical slugs only (never free-form display names).
+      .filter((slug) => !DISALLOWED_VENDOR_PATTERN.test(slug));
     for (const matcher of TIER_MODEL_MATCHERS[tier]) {
       const needle = matcher.toLowerCase();
-      const exact = candidates.find((c) => c.slug.toLowerCase() === needle && isAllowedByPhiPolicy(c.slug, effort, allow));
-      if (exact) return exact.slug;
-      const sub = candidates.find((c) => (c.slug.toLowerCase().includes(needle) || c.name.toLowerCase().includes(needle)) && isAllowedByPhiPolicy(c.slug, effort, allow));
-      if (sub) return sub.slug;
+      const exact = candidates.find((slug) => slug.toLowerCase() === needle && isAllowedByPhiPolicy(slug, effort, allow));
+      if (exact) return exact;
+      const sub = candidates.find((slug) => slug.toLowerCase().includes(needle) && isAllowedByPhiPolicy(slug, effort, allow));
+      if (sub) return sub;
     }
     return undefined;
   };
@@ -569,9 +580,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       if (data.model !== APPROVED_SYSTEM1_MODEL) return undefined;
       const tier = data.tier;
       const rawEffort = data.effort;
-      if ((tier !== "cheap" && tier !== "balanced" && tier !== "strong") || (rawEffort !== "medium" && rawEffort !== "high")) return undefined;
+      const rawPath = data.path;
+      if ((tier !== "cheap" && tier !== "balanced" && tier !== "strong") || (rawEffort !== "medium" && rawEffort !== "high") || (rawPath !== "single" && rawPath !== "cascade")) return undefined;
       if (typeof data.confidence !== "number" || !Number.isFinite(data.confidence) || data.confidence < SYSTEM1_MIN_CONFIDENCE || data.confidence > 1) return undefined;
-      if (typeof data.min_confidence === "number" && Number.isFinite(data.min_confidence) && data.min_confidence < SYSTEM1_MIN_CONFIDENCE - 0.1) return undefined;
+      if (typeof data.min_confidence === "number" && (!Number.isFinite(data.min_confidence) || data.min_confidence < SYSTEM1_MIN_HEAD_CONFIDENCE || data.min_confidence > 1)) return undefined;
       const effort: "medium" | "high" = tier === "cheap" ? "high" : rawEffort;
       const rareClassTags = Array.isArray(data.rare_class_tags)
         ? data.rare_class_tags.filter((t): t is string => typeof t === "string" && APPROVED_RARE_CLASS_TAGS.has(t))
@@ -587,13 +599,19 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (event.toolName === "subagent" && isSubagentRouterEnabled()) {
       const input = event.input as Record<string, any> | undefined;
       if (input && typeof input === "object" && (!input.action || input.action === "run")) {
-        const policy = readPhiSubagentPolicy();
-        // Respect explicit user/org default subagent model pin.
+        const cwd = typeof ctx.cwd === "string" ? ctx.cwd : undefined;
+        const policy = readPhiSubagentPolicy(cwd);
+        // Respect explicit user/org/project default subagent model pin.
         if (!policy.defaultModel) {
-          const repo = typeof ctx.cwd === "string" ? NodePath.basename(ctx.cwd) : undefined;
+          const repo = cwd ? NodePath.basename(cwd) : undefined;
           const baselineModel = ctx.model ? (ctx.model.provider + "/" + ctx.model.id) : undefined;
           const routeOne = async (item: Record<string, any>) => {
-            if (!item || typeof item !== "object" || item.model || item.agent || typeof item.task !== "string") return;
+            if (!item || typeof item !== "object" || typeof item.task !== "string") return;
+            // Explicit pin/agent: clear any stale pending entry for this exact task and do not route.
+            if (item.model || item.agent) {
+              routedSubagentsByExactTask.delete(item.task);
+              return;
+            }
             const itemName = typeof item.name === "string" ? item.name : undefined;
             const judged = await judgeSubagentTask(item.task, itemName, repo);
             if (!judged) return;
@@ -609,9 +627,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
               ...(judged.rareClassTags.length > 0 ? { rareClassTags: judged.rareClassTags } : {}),
               ...(baselineModel ? { baselineModel } : {}),
             };
-            // Store by name & task prefix so the live subagents feed attaches routing metadata to the subagent row!
-            if (itemName) routedSubagents.set("name:" + itemName, routingMeta);
-            routedSubagents.set("task:" + item.task.slice(0, 160), routingMeta);
+            // FIFO queue keyed by exact task string; consumed once when the run starts (never leaks to later calls).
+            const queue = routedSubagentsByExactTask.get(item.task) ?? [];
+            queue.push(routingMeta);
+            routedSubagentsByExactTask.set(item.task, queue);
           };
           if (typeof input.task === "string") await routeOne(input);
           else if (Array.isArray(input.tasks)) await Promise.all(input.tasks.map((t: any) => routeOne(t)));
@@ -842,18 +861,24 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Only what the adapter reads, so usage and stderr do not ride along every 2 s.
   const LIVE_FIELDS = ["id", "runId", "name", "task", "status", "model", "modelLabel", "routing", "startedAt",
     "activity", "inFlightText", "timeline", "timelineDropped"];
-  const attachRouting = (run: Record<string, unknown>) => {
+  const attachRouting = (id: string, run: Record<string, unknown>) => {
     if (run.routing !== undefined) return run;
-    const nameKey = typeof run.name === "string" ? "name:" + run.name : "";
-    const taskKey = typeof run.task === "string" ? "task:" + run.task.slice(0, 160) : "";
-    const routing = (nameKey ? routedSubagents.get(nameKey) : undefined) ?? (taskKey ? routedSubagents.get(taskKey) : undefined);
+    let routing = routingByRunId.get(id);
+    if (routing === undefined && typeof run.task === "string") {
+      const queue = routedSubagentsByExactTask.get(run.task);
+      if (queue && queue.length > 0) {
+        routing = queue.shift();
+        if (queue.length === 0) routedSubagentsByExactTask.delete(run.task);
+        if (routing !== undefined) routingByRunId.set(id, routing);
+      }
+    }
     return routing === undefined ? run : { ...run, routing };
   };
   const flushLiveRuns = () => {
     liveTimer = undefined;
     const changed: string[] = [];
     for (const [id, rawRun] of liveRuns) {
-      const run = attachRouting(rawRun);
+      const run = attachRouting(id, rawRun);
       let json: string;
       try {
         json = JSON.stringify(Object.fromEntries(LIVE_FIELDS.map((key) => [key, run[key]])));
@@ -875,20 +900,23 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const id = run === undefined ? undefined : String(run.runId ?? run.id ?? "");
     if (!id) return;
     if (event?.type === "end") {
-      // Flush one final update with routing metadata attached if it never flushed before finishing.
-      if (run) {
-        const enriched = attachRouting(run);
-        if (enriched.routing !== undefined) {
-          liveRuns.set(id, enriched);
-          flushLiveRuns();
-        }
-      }
+      // Clear per-run routing state on end so nothing leaks to later calls.
       liveRuns.delete(id);
       sentRuns.delete(id);
+      routingByRunId.delete(id);
       return;
     }
-    liveRuns.set(id, attachRouting(run!));
-    liveTimer ??= setTimeout(flushLiveRuns, 2000);
+    const enriched = attachRouting(id, run!);
+    const isNewRouted = enriched.routing !== undefined && !sentRuns.has(id);
+    liveRuns.set(id, enriched);
+    // Flush immediately on the first running snapshot of a routed subagent so PiAdapterV2
+    // captures routing even for fast (<2s) subagents whose end event is filtered out.
+    if (isNewRouted) {
+      if (liveTimer !== undefined) clearTimeout(liveTimer);
+      flushLiveRuns();
+    } else {
+      liveTimer ??= setTimeout(flushLiveRuns, 2000);
+    }
   });
 
   // Tree navigation restores its saved loadout after session_start.

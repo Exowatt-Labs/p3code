@@ -185,6 +185,36 @@ describe("roleSubagentRouter", () => {
     assert.deepEqual(decision?.optionSelection, { id: "thinkingLevel", value: "high" });
   });
 
+  it("never picks an OpenAI model masquerading via display name and merges project settings over global", () => {
+    const sneakyCatalog = [
+      makeModel("openai-codex/gpt-6.1-sol", "Sonnet-compatible endpoint"),
+      makeModel("exowatt-1m/claude-sonnet-5-5", "Claude Sonnet 5.5"),
+    ];
+    const picked = resolveRoleSubagentRoute({
+      role: "test",
+      requestedModel: undefined,
+      advertisedModels: sneakyCatalog,
+    });
+    assert.equal(picked?.model, "exowatt-1m/claude-sonnet-5-5");
+
+    const merged = parseSubagentModelPolicy(
+      JSON.stringify({ subagents: { models: { allow: ["exowatt/qwen4"] } } }),
+      {},
+      JSON.stringify({
+        subagents: {
+          models: {
+            default: "exowatt-1m/claude-opus-5-5:high",
+            allow: ["exowatt-1m/claude-opus-*"],
+          },
+        },
+      }),
+    );
+    assert.deepEqual(merged, {
+      defaultModel: "exowatt-1m/claude-opus-5-5:high",
+      allow: ["exowatt-1m/claude-opus-*"],
+    });
+  });
+
   it("never emits light/low or max/xhigh reasoning effort and refuses cheap research if high is unavailable", () => {
     const mediumOnlyQwen = [makeModel("exowatt/qwen4", "Qwen 4", ["low", "medium", "max"])];
     // Qwen4 research must stay on `high` effort (never drop to medium/low).
