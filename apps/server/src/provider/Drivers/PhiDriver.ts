@@ -213,6 +213,7 @@ const fallbackPhiModel = (slug: string): ServerProviderModel => {
     ...(slash > 0 ? { subProvider: slug.slice(0, slash) } : {}),
     isCustom: false,
     capabilities: EMPTY_PI_MODEL_CAPABILITIES,
+    supportsTextGeneration: false,
   };
 };
 
@@ -506,16 +507,16 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
     );
     let activeModel: string | undefined;
-    // exowatt: the models the last probe offered, so a turn's default effort clamps as shown.
-    let offeredModels: ReadonlyArray<ServerProviderModel> = [];
+    // exowatt: policy-only picker rows have no discovery metadata for turn defaults to clamp with.
+    let discoveredModels: ReadonlyArray<ServerProviderModel> = [];
     const flavor: typeof PHI_PROVIDER_FLAVOR = {
       ...PHI_PROVIDER_FLAVOR,
       // exowatt: a policy's models show even when the person's Phi settings don't enable them.
       listAllModels: () => allowedPhiModels(serverSettings?.managedPolicy) !== undefined,
       selectModels: (models, context) => {
         activeModel = context.activeModel ?? activeModel;
-        offeredModels = selectPhiModels(models, serverSettings?.managedPolicy, activeModel);
-        return offeredModels;
+        discoveredModels = models;
+        return selectPhiModels(models, serverSettings?.managedPolicy, activeModel);
       },
     };
     const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
@@ -549,7 +550,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       ),
     );
     const orchestrationAdapter = withAllowedPhiModels(phiAdapter, (selection) =>
-      phiTurnSelection(selection, serverSettings?.managedPolicy, activeModel, offeredModels),
+      phiTurnSelection(selection, serverSettings?.managedPolicy, activeModel, discoveredModels),
     );
     // exowatt: prompt-suggestion calls skip AGENTS.md, skills, memory and thinking: measured
     // ~1.3k prompt tokens and ~1.5 s on Haiku, against ~12k tokens and ~13 s without.

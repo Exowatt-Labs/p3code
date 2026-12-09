@@ -79,7 +79,7 @@ const BootstrapPolicy = Schema.Struct({
     Schema.NullOr(
       Schema.Struct({
         allowed: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
-        featured: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+        featured: Schema.optional(Schema.Unknown),
       }),
     ),
   ),
@@ -217,6 +217,13 @@ export function restrictModelPicker(
     models: picker.models.filter((model) => used.has(model.slug)),
     tiers,
   };
+}
+
+const decodeFeaturedModelsWire = Schema.decodeUnknownOption(Schema.Array(Schema.String));
+
+/** Malformed optional featured metadata is ignored instead of rejecting the bootstrap. */
+export function decodeFeaturedModels(raw: unknown): ReadonlyArray<string> | null {
+  return Option.getOrNull(decodeFeaturedModelsWire(raw));
 }
 
 /** exowatt: the featured Phi models `allowed` lists (all of them when null), in their order. */

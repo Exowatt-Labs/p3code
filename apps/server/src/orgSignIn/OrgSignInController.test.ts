@@ -743,6 +743,13 @@ describe("OrgSignInController", () => {
         }).policy,
       )?.phiFeatured,
     ).toEqual(["exowatt/gemini", "exowatt-1m/fable"]);
+    const malformedFeatured = decodeBootstrap({
+      ...old,
+      policy: {
+        phi_models: { allowed: ["exowatt/opus"], featured: ["exowatt/opus", null] },
+      },
+    });
+    expect(orgPolicyFromBootstrap(malformedFeatured.policy)).not.toHaveProperty("phiFeatured");
     expect(
       orgPolicyFromBootstrap(
         decodeBootstrap({ ...old, policy: { phi_models: { allowed: null, featured: null } } })
@@ -756,6 +763,18 @@ describe("OrgSignInController", () => {
           .policy,
       ),
     ).toEqual({ ...BUILT_IN_ORG_POLICY });
+  });
+
+  it("ignores malformed featured metadata without failing sign-in and logs a warning", async () => {
+    fake.policy = {
+      phi_models: { allowed: ["acme/opus"], featured: ["acme/opus", null] },
+    };
+    const harness = await makeHarness();
+    const status = await signIn(harness);
+    expect(status.phase).toBe("ready");
+    expect(harness.policies.at(-1)).toMatchObject({ phiModels: ["acme/opus"] });
+    expect(harness.policies.at(-1)).not.toHaveProperty("phiFeatured");
+    expect(harness.logs).toContain("Org sign-in: ignored malformed featured Phi models");
   });
 
   it("applies the organization's policy, keeps it for offline restarts and drops it on sign-out", async () => {

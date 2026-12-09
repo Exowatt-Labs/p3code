@@ -168,6 +168,7 @@ describe("Phi model policy", () => {
     assert.equal(partial[0]?.subProvider, "exowatt");
     assert.equal(partial[1]?.name, "exowatt/opus");
     assert.equal(partial[1]?.capabilities, null);
+    assert.equal(partial[0]?.supportsTextGeneration, false);
     // Nothing Phi listed is allowed: the allowed models are offered as they are.
     const offered = filterPhiModels([model("default")], policy, undefined);
     assert.deepEqual(slugs(offered), ["exowatt/sonnet", "exowatt/opus"]);
@@ -286,6 +287,21 @@ describe("Phi model policy", () => {
     ]);
     assert.isUndefined(level("default"));
     assert.isUndefined(level("other/kimi"));
+    // Policy-only rows are picker placeholders, not discovery metadata for turns to clamp with.
+    const policyOnlyModels = selectPhiModels([model("default")], summary, undefined);
+    assert.equal(
+      policyOnlyModels.find((entry) => entry.slug === "exowatt/opus")?.supportsTextGeneration,
+      false,
+    );
+    assert.deepEqual(
+      phiDefaultEffortSelection(
+        { instanceId: phiInstance, model: "exowatt/opus" },
+        summary,
+        undefined,
+        [model("default")],
+      ).options,
+      [{ id: "thinkingLevel", value: "high" }],
+    );
     // Clamped as the picker shows it when the offered models are known.
     assert.deepEqual(level("exowatt/sonnet", undefined, [thinking(["low", "medium"])]), [
       { id: "thinkingLevel", value: "medium" },

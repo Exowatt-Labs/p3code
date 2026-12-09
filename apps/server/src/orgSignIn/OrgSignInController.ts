@@ -31,6 +31,7 @@ import {
   type Bootstrap,
   ConnectHttpError,
   decodeDefaultEfforts,
+  decodeFeaturedModels,
   decodeModelPicker,
   ensureGatewayProvider,
   ensureModelPickerReasoning,
@@ -139,7 +140,10 @@ export function orgPolicyFromBootstrap(policy: Bootstrap["policy"]): OrgProvider
   const defaultEfforts = Object.fromEntries(
     Object.entries(bootstrapDefaultEfforts(policy)).map(([slug, entry]) => [slug, entry.level]),
   );
-  const phiFeatured = restrictFeaturedModels(policyEntries(policy.phi_models?.featured), phiModels);
+  const phiFeatured = restrictFeaturedModels(
+    decodeFeaturedModels(policy.phi_models?.featured) ?? [],
+    phiModels,
+  );
   return {
     providers: policyEntries(["phi", ...(policy.providers?.allowed ?? [])]),
     phiModels,
@@ -856,6 +860,10 @@ export class OrgSignInController {
           return;
         }
         throw cause;
+      }
+      const featuredModels = bootstrap.policy?.phi_models?.featured;
+      if (featuredModels != null && decodeFeaturedModels(featuredModels) === null) {
+        this.deps.log("Org sign-in: ignored malformed featured Phi models");
       }
       const problems = await this.apply(
         host,
