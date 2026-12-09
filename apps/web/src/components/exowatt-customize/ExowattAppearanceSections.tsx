@@ -386,7 +386,7 @@ export function ExowattExperimentalSection() {
     <SettingsSection id="exowatt-experimental" title="Experimental">
       <SettingsRow
         {...searchableSetting("exowatt-subagent-router")}
-        description="Pick unpinned subagent models via our internal System-1 router (sends task text). Never changes your thread model or pins; turn off to inherit parent."
+        description="Pick unpinned subagent models via our internal System-1 router (sends task text; new Phi sessions). Never changes your thread model or pins."
         control={
           <Switch
             aria-label="Automatic subagent model routing"
