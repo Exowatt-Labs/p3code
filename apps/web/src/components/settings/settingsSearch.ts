@@ -487,6 +487,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["phi chat header timeline card feads"],
   },
   {
+    id: "exowatt-subagent-router",
+    title: "Automatic subagent model routing",
+    to: "/settings/labs",
+    searchTerms: ["system-1 router subagent delegate model automatic routing off"],
+  },
+  {
     id: "exowatt-thread-signals",
     title: "Thread signals for agents",
     to: "/settings/labs",

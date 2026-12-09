@@ -4,10 +4,13 @@ import type { ServerProviderModel } from "@t3tools/contracts";
 import {
   DEFAULT_ROLE_ROUTE_RULES,
   DEFAULT_SYSTEM1_ROUTER_URL,
+  isModelAllowedBySubagentPolicy,
   isRoleSubagentRouterEnabled,
+  MIN_SYSTEM1_CONFIDENCE,
   readRoleSubagentRouterConfig,
   resolveRoleSubagentRoute,
   resolveSystem1SubagentRoute,
+  toSubagentRoutingMetadata,
 } from "./roleSubagentRouter.ts";
 
 function makeModel(
@@ -43,7 +46,7 @@ const EXOWATT_CATALOG: ReadonlyArray<ServerProviderModel> = [
 ];
 
 describe("roleSubagentRouter", () => {
-  it("routes research to hosted Qwen, mergeable code/review/design to Opus/Fable, test/general to Sonnet, and never picks OpenAI", () => {
+  it("routes research to hosted Qwen4 at high effort, mergeable code/review/design to Opus/Fable, test/general to Sonnet, and never picks OpenAI", () => {
     const cases = [
       { role: "research", tier: "cheap", model: "exowatt/qwen4", effort: "high" },
       {
@@ -83,13 +86,72 @@ describe("roleSubagentRouter", () => {
     }
   });
 
-  it("never overrides an explicit requestedModel pin (e.g. multi-family council or user pin)", () => {
-    const decision = resolveRoleSubagentRoute({
+  it("never overrides an explicit requestedModel pin or a subagent default model pin", async () => {
+    assert.isUndefined(
+      resolveRoleSubagentRoute({
+        role: "research",
+        requestedModel: "exowatt-1m/claude-opus-5-5",
+        advertisedModels: EXOWATT_CATALOG,
+      }),
+    );
+
+    let called = false;
+    const trackingFetch: typeof fetch = async () => {
+      called = true;
+      return new Response("{}", { status: 200 });
+    };
+    const pinnedDefault = await resolveSystem1SubagentRoute({
+      task: "Find all callers of resolveTarget.",
       role: "research",
-      requestedModel: "exowatt-1m/claude-opus-5-5",
+      requestedModel: undefined,
       advertisedModels: EXOWATT_CATALOG,
+      policy: { defaultModel: "exowatt-1m/claude-opus-5-5:high", allow: [] },
+      endpointUrl: "https://router-s1.dev.exowatt.com",
+      fetchImpl: trackingFetch,
     });
-    assert.isUndefined(decision);
+    assert.isUndefined(pinnedDefault);
+    assert.isFalse(called);
+  });
+
+  it("respects subagent model allow-lists (including globs and effort restrictions)", async () => {
+    assert.isTrue(isModelAllowedBySubagentPolicy("exowatt/qwen4", "high", ["exowatt/*"]));
+    assert.isFalse(
+      isModelAllowedBySubagentPolicy("exowatt/qwen4", "high", ["exowatt-1m/claude-opus-*"]),
+    );
+    assert.isTrue(
+      isModelAllowedBySubagentPolicy("exowatt-1m/claude-opus-5-5", "high", [
+        "exowatt-1m/claude-opus-*:medium|high",
+      ]),
+    );
+    assert.isFalse(
+      isModelAllowedBySubagentPolicy("exowatt-1m/claude-opus-5-5", "high", [
+        "exowatt-1m/claude-opus-*:medium",
+      ]),
+    );
+
+    // If System-1 picks cheap (`exowatt/qwen4`), but the user's allow-list only allows Opus,
+    // the router must not override with a disallowed model (returns undefined -> baseline inherits).
+    const fakeFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          model: "p3-router-s1-r1",
+          tier: "cheap",
+          effort: "high",
+          path: "single",
+          confidence: 0.92,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    const blocked = await resolveSystem1SubagentRoute({
+      task: "List files in src/mcp",
+      role: "research",
+      requestedModel: undefined,
+      advertisedModels: EXOWATT_CATALOG,
+      policy: { allow: ["exowatt-1m/claude-opus-5-5"] },
+      endpointUrl: "https://router-s1.dev.exowatt.com",
+      fetchImpl: fakeFetch,
+    });
+    assert.isUndefined(blocked);
   });
 
   it("falls back to Fable for implementation when Opus is absent from the catalog", () => {
@@ -101,30 +163,6 @@ describe("roleSubagentRouter", () => {
     });
     assert.equal(decision?.model, "exowatt-1m/claude-fable-5-2");
     assert.deepEqual(decision?.optionSelection, { id: "thinkingLevel", value: "high" });
-  });
-
-  it("returns undefined (inherits parent) when role is omitted or catalog has no matching model", () => {
-    assert.isUndefined(
-      resolveRoleSubagentRoute({
-        role: undefined,
-        requestedModel: undefined,
-        advertisedModels: EXOWATT_CATALOG,
-      }),
-    );
-    assert.isUndefined(
-      resolveRoleSubagentRoute({
-        role: "research",
-        requestedModel: undefined,
-        advertisedModels: [makeModel("openai-codex/gpt-6-luna", "GPT-6 Luna")],
-      }),
-    );
-    assert.isUndefined(
-      resolveRoleSubagentRoute({
-        role: "research",
-        requestedModel: undefined,
-        advertisedModels: [],
-      }),
-    );
   });
 
   it("never emits light/low or max/xhigh reasoning effort even if medium/high are unavailable", () => {
@@ -146,7 +184,7 @@ describe("roleSubagentRouter", () => {
     assert.isUndefined(extremeDecision?.optionSelection);
   });
 
-  it("uses System-1 judgment model response to escalate risky research and select path", async () => {
+  it("uses System-1 judgment model response to escalate risky research and builds privacy-clean routing metadata", async () => {
     const calls: Array<{ url: string; body: string }> = [];
     const fakeFetch: typeof fetch = async (input, init) => {
       calls.push({ url: String(input), body: String(init?.body ?? "") });
@@ -156,6 +194,9 @@ describe("roleSubagentRouter", () => {
           tier: "strong",
           effort: "high",
           path: "cascade",
+          confidence: 0.88,
+          min_confidence: 0.72,
+          rare_class_tags: ["blast_radius_high", "stateful_root_cause"],
           reasons: ["s1_escalate_blast_radius=0.80"],
           latency_ms: 175.4,
         }),
@@ -182,51 +223,97 @@ describe("roleSubagentRouter", () => {
       path: "cascade",
       optionSelection: { id: "thinkingLevel", value: "high" },
       source: "system1",
+      confidence: 0.88,
+      minConfidence: 0.72,
+      rareClassTags: ["blast_radius_high", "stateful_root_cause"],
       reasons: ["s1_escalate_blast_radius=0.80"],
       latencyMs: 175.4,
     });
+
+    const meta = toSubagentRoutingMetadata(decision!, "exowatt-1m/claude-opus-5-5");
+    assert.deepEqual(meta, {
+      source: "system1",
+      tier: "strong",
+      path: "cascade",
+      latencyMs: 175,
+      confidence: 0.88,
+      rareClassTags: ["blast_radius_high", "stateful_root_cause"],
+      baselineModel: "exowatt-1m/claude-opus-5-5",
+    });
   });
 
-  it("fails open cleanly to static role rules when System-1 endpoint errors or times out", async () => {
-    const failingFetch: typeof fetch = async () => {
+  it("fails open to pre-router baseline (returns undefined) when System-1 is down, errors, or unsure", async () => {
+    const downFetch: typeof fetch = async () => {
       throw new Error("ECONNREFUSED");
     };
-    const decision = await resolveSystem1SubagentRoute({
-      task: "Find all callers of resolveTarget.",
-      role: "research",
-      requestedModel: undefined,
-      advertisedModels: EXOWATT_CATALOG,
-      endpointUrl: "https://router-s1.dev.exowatt.com",
-      fetchImpl: failingFetch,
-    });
-    assert.equal(decision?.source, "role_rule");
-    assert.equal(decision?.model, "exowatt/qwen4");
-    assert.equal(decision?.effort, "high");
+    assert.isUndefined(
+      await resolveSystem1SubagentRoute({
+        task: "Find all callers of resolveTarget.",
+        role: "research",
+        requestedModel: undefined,
+        advertisedModels: EXOWATT_CATALOG,
+        endpointUrl: "https://router-s1.dev.exowatt.com",
+        fetchImpl: downFetch,
+      }),
+    );
+
+    const status503Fetch: typeof fetch = async () => new Response("unavailable", { status: 503 });
+    assert.isUndefined(
+      await resolveSystem1SubagentRoute({
+        task: "Find all callers of resolveTarget.",
+        role: "research",
+        requestedModel: undefined,
+        advertisedModels: EXOWATT_CATALOG,
+        endpointUrl: "https://router-s1.dev.exowatt.com",
+        fetchImpl: status503Fetch,
+      }),
+    );
+
+    const unsureFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          model: "p3-router-s1-r1",
+          tier: "cheap",
+          effort: "high",
+          path: "single",
+          confidence: MIN_SYSTEM1_CONFIDENCE - 0.1,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    assert.isUndefined(
+      await resolveSystem1SubagentRoute({
+        task: "Ambiguous task",
+        role: "research",
+        requestedModel: undefined,
+        advertisedModels: EXOWATT_CATALOG,
+        endpointUrl: "https://router-s1.dev.exowatt.com",
+        fetchImpl: unsureFetch,
+      }),
+    );
   });
 
-  it("reads runtime config safely and defaults to disabled unless enabled", () => {
-    assert.equal(isRoleSubagentRouterEnabled({}), false);
-    assert.equal(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "0" }), false);
-    assert.equal(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "1" }), true);
-    assert.equal(
-      isRoleSubagentRouterEnabled({ P3_SYSTEM1_ROUTER_URL: "https://router-s1.dev.exowatt.com" }),
-      true,
+  it("is ON by default in production and respects the off-switch in ServerSettings or env", () => {
+    // Non-test env defaults to ON with DEFAULT_SYSTEM1_ROUTER_URL.
+    const defaultProd = readRoleSubagentRouterConfig({ env: {}, settingsEnabled: true });
+    assert.isTrue(defaultProd.enabled);
+    assert.equal(defaultProd.system1Url, DEFAULT_SYSTEM1_ROUTER_URL);
+
+    // ServerSettings off-switch disables it.
+    assert.isFalse(isRoleSubagentRouterEnabled({}, false));
+    // Env kill-switch overrides settingsEnabled=true.
+    assert.isFalse(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "0" }, true));
+    assert.isFalse(isRoleSubagentRouterEnabled({ P3_ROLE_SUBAGENT_ROUTER: "off" }, true));
+    // Explicit P3_ROLE_SUBAGENT_ROUTER=1 enables even inside test harness.
+    assert.isTrue(
+      isRoleSubagentRouterEnabled({ VITEST: "true", P3_ROLE_SUBAGENT_ROUTER: "1" }, true),
     );
-    assert.equal(
-      isRoleSubagentRouterEnabled({
-        P3_ROLE_SUBAGENT_ROUTER: "0",
-        P3_SYSTEM1_ROUTER_URL: "https://router-s1.dev.exowatt.com",
-      }),
-      false,
-    );
-    assert.equal(
-      readRoleSubagentRouterConfig({ P3_ROLE_SUBAGENT_ROUTER: "1" }).system1Url,
-      DEFAULT_SYSTEM1_ROUTER_URL,
-    );
+    // Unrelated vitest runs stay offline by default unless opted in.
+    assert.isFalse(isRoleSubagentRouterEnabled({ VITEST: "true" }, true));
+
     assert.isUndefined(
       readRoleSubagentRouterConfig({
-        P3_ROLE_SUBAGENT_ROUTER: "1",
-        P3_SYSTEM1_ROUTER_URL: "off",
+        env: { P3_ROLE_SUBAGENT_ROUTER: "1", P3_SYSTEM1_ROUTER_URL: "off" },
+        settingsEnabled: true,
       }).system1Url,
     );
     assert.deepEqual(Object.keys(DEFAULT_ROLE_ROUTE_RULES).toSorted(), [

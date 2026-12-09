@@ -30,6 +30,7 @@ import {
 
 import * as HarnessLaunchEnvironment from "../../provider/HarnessLaunchEnvironment.ts";
 import { FeadsService } from "../../feads/FeadsService.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import {
   orgCredentialOverlay,
   OrgSignInEnvironment,
@@ -237,19 +238,31 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
         : feads.value.resolvedConfig.pipe(
             Effect.map((config) => ({ token: config.token, baseUrl: config.baseUrl })),
           );
+      // Optional for the same reason: server settings control whether the default-ON
+      // System-1 subagent router is active on this server.
+      const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      const routerEnabledEnv: Effect.Effect<Record<string, string>> = Option.isNone(serverSettings)
+        ? Effect.succeed({})
+        : serverSettings.value.getSettings.pipe(
+            Effect.map((settings) => ({
+              T3_SUBAGENT_ROUTER_ENABLED: settings.exowattSubagentRouterEnabled ? "1" : "0",
+            })),
+            Effect.orElseSucceed(() => ({})),
+          );
       return yield* makePiAdapterV2({
         instanceId: input.instanceId,
         settings: { ...input.config, enabled: input.enabled },
         environment,
-        // Read per session, so re-configuring the feads token in Settings
+        // Read per session, so re-configuring the feads token or subagent router setting
         // takes effect on the next session instead of at server restart.
         sessionEnvironment: (session) =>
-          Effect.all([feadsCredential, orgCredentials]).pipe(
-            Effect.map(([p3Feads, credentials]) => ({
+          Effect.all([feadsCredential, orgCredentials, routerEnabledEnv]).pipe(
+            Effect.map(([p3Feads, credentials, routerEnv]) => ({
               ...credentials,
               ...phiFeadsEnvironment({ environment, p3Feads }),
               ...phiCompactionEnvironment({ environment }),
               ...phiAttributionEnvironment(session),
+              ...routerEnv,
               [PHI_MCP_BROWSER_AUTH_ENV]: "1",
             })),
           ),

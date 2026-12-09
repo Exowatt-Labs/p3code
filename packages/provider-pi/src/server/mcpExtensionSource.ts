@@ -6,6 +6,7 @@ export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
+export const T3_SUBAGENT_ROUTER_ENABLED_ENV = "T3_SUBAGENT_ROUTER_ENABLED";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -55,7 +56,9 @@ The \`t3-code\` MCP server provides app-owned orchestration; its tools are prefi
 export const PI_T3_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOs from "node:os";
 import * as NodePath from "node:path";
 import { Type } from "typebox";
 
@@ -63,6 +66,15 @@ const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
+const SUBAGENT_ROUTER_ENABLED_ENV = ${JSON.stringify(T3_SUBAGENT_ROUTER_ENABLED_ENV)};
+const DEFAULT_SYSTEM1_ROUTER_URL = "https://router-s1.dev.exowatt.com";
+const SYSTEM1_TIMEOUT_MS = 1200;
+const SYSTEM1_MIN_CONFIDENCE = 0.55;
+const TIER_TO_PHI_MODEL: Record<"cheap" | "balanced" | "strong", string> = {
+  cheap: "exowatt/qwen4",
+  balanced: "exowatt-1m/claude-sonnet-5-5",
+  strong: "exowatt-1m/claude-opus-5-5",
+};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(PI_T3_ORCHESTRATION_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const PROTOCOL = "2025-06-18";
@@ -449,7 +461,112 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       NodePath.resolve(tool.sourceInfo.path) === NodePath.resolve(extensionPath));
   };
 
+  // Exowatt System-1 subagent router for native Phi \`subagent\` tool calls.
+  // ON by default unless disabled via T3 ServerSettings (T3_SUBAGENT_ROUTER_ENABLED=0) or
+  // P3_ROLE_SUBAGENT_ROUTER=0. Never overrides explicit model/agent pins, subagents.models.default,
+  // or subagents.models.allow. Fails open on timeout/outage/low confidence.
+  const isSubagentRouterEnabled = () => {
+    const envOverride = (env("P3_ROLE_SUBAGENT_ROUTER") ?? "").trim().toLowerCase();
+    if (envOverride === "0" || envOverride === "false" || envOverride === "off") return false;
+    if (envOverride === "1" || envOverride === "true" || envOverride === "on") return true;
+    const settingFlag = (env(SUBAGENT_ROUTER_ENABLED_ENV) ?? "").trim().toLowerCase();
+    if (settingFlag === "0" || settingFlag === "false" || settingFlag === "off") return false;
+    return true;
+  };
+  const globMatches = (pattern: string, value: string) =>
+    new RegExp("^" + pattern.split("*").map((p) => p.replace(/[.+?^\${}()|[\\]\\\\]/g, "\\\\$&")).join(".*") + "$", "i").test(value);
+  const readPhiSubagentPolicy = () => {
+    let defaultModel: string | undefined;
+    let allow: string[] = [];
+    const agentDir = env("PI_CODING_AGENT_DIR") ?? NodePath.join(NodeOs.homedir(), ".pi", "agent");
+    try {
+      const parsed = JSON.parse(NodeFS.readFileSync(NodePath.join(agentDir, "settings.json"), "utf8"));
+      const models = parsed?.subagents?.models;
+      if (typeof models?.default === "string" && models.default.trim()) defaultModel = models.default.trim();
+      if (Array.isArray(models?.allow)) {
+        allow = models.allow.filter((x: unknown): x is string => typeof x === "string").flatMap((s: string) => s.split(",").map((p) => p.trim()).filter(Boolean));
+      }
+    } catch {}
+    const envDef = env("PHI_SUBAGENT_MODEL_DEFAULT")?.trim();
+    const envAllow = env("PHI_SUBAGENT_MODEL_ALLOW")?.trim();
+    return {
+      defaultModel: envDef || defaultModel,
+      allow: envAllow ? envAllow.split(",").map((p) => p.trim()).filter(Boolean) : allow,
+    };
+  };
+  const isAllowedByPhiPolicy = (modelSlug: string, effort: string, allow: string[]) => {
+    if (allow.length === 0) return true;
+    const slash = modelSlug.indexOf("/");
+    const prov = slash >= 0 ? modelSlug.slice(0, slash) : "";
+    const id = slash >= 0 ? modelSlug.slice(slash + 1) : modelSlug;
+    for (const raw of allow) {
+      const colon = raw.lastIndexOf(":");
+      const hasLevels = colon > raw.lastIndexOf("/");
+      const modelPart = hasLevels ? raw.slice(0, colon) : raw;
+      if (hasLevels) {
+        const levels = raw.slice(colon + 1).split("|").map((v) => v.trim());
+        if (!levels.includes(effort)) continue;
+      }
+      const pSlash = modelPart.indexOf("/");
+      if (pSlash >= 0) {
+        if (globMatches(modelPart.slice(0, pSlash), prov) && globMatches(modelPart.slice(pSlash + 1), id)) return true;
+      } else if (globMatches(modelPart, id) || globMatches(modelPart, modelSlug)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const judgeSubagentTask = async (task: string, title?: string, repo?: string) => {
+    const baseUrl = (env("P3_SYSTEM1_ROUTER_URL") ?? DEFAULT_SYSTEM1_ROUTER_URL).replace(/\\/+$/, "");
+    if (!baseUrl || baseUrl === "off" || baseUrl === "none" || baseUrl === "0") return undefined;
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const key = env("P3_SYSTEM1_ROUTER_API_KEY");
+      if (key) headers.Authorization = "Bearer " + key;
+      const res = await fetch(baseUrl + "/v1/judge", {
+        method: "POST",
+        headers,
+        signal: AbortSignal.timeout(SYSTEM1_TIMEOUT_MS),
+        body: JSON.stringify({
+          task: task.slice(0, 4000),
+          ...(title ? { title: title.slice(0, 200) } : {}),
+          ...(repo ? { repo } : {}),
+        }),
+      });
+      if (!res.ok) return undefined;
+      const data = await res.json() as Record<string, unknown>;
+      const tier = data.tier;
+      const effort = data.effort;
+      if ((tier !== "cheap" && tier !== "balanced" && tier !== "strong") || (effort !== "medium" && effort !== "high")) return undefined;
+      if (typeof data.confidence === "number" && data.confidence < SYSTEM1_MIN_CONFIDENCE) return undefined;
+      return { tier, effort };
+    } catch {
+      return undefined;
+    }
+  };
+
   pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName === "subagent" && isSubagentRouterEnabled()) {
+      const input = event.input as Record<string, any> | undefined;
+      if (input && typeof input === "object" && (!input.action || input.action === "run")) {
+        const policy = readPhiSubagentPolicy();
+        // Respect explicit user/org default subagent model pin.
+        if (!policy.defaultModel) {
+          const repo = typeof ctx.cwd === "string" ? NodePath.basename(ctx.cwd) : undefined;
+          const routeOne = async (item: Record<string, any>) => {
+            if (!item || typeof item !== "object" || item.model || item.agent || typeof item.task !== "string") return;
+            const judged = await judgeSubagentTask(item.task, typeof item.name === "string" ? item.name : undefined, repo);
+            if (!judged) return;
+            const slug = TIER_TO_PHI_MODEL[judged.tier];
+            if (!isAllowedByPhiPolicy(slug, judged.effort, policy.allow)) return;
+            item.model = slug + ":" + judged.effort;
+          };
+          if (typeof input.task === "string") await routeOne(input);
+          else if (Array.isArray(input.tasks)) await Promise.all(input.tasks.map((t: any) => routeOne(t)));
+          else if (Array.isArray(input.chain)) await Promise.all(input.chain.map((t: any) => routeOne(t)));
+        }
+      }
+    }
     const mode = runtimeMode();
     if (mode === "full-access") return;
     if ((event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {

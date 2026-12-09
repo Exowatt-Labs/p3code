@@ -853,10 +853,14 @@ function preserveCompletionDelivery(
   current: OrchestrationV2Subagent | undefined,
   next: OrchestrationV2Subagent,
 ): OrchestrationV2Subagent {
-  if (next.completionDelivery !== undefined || current?.completionDelivery === undefined) {
-    return next;
+  const withDelivery =
+    next.completionDelivery !== undefined || current?.completionDelivery === undefined
+      ? next
+      : { ...next, completionDelivery: current.completionDelivery };
+  if (withDelivery.routing !== undefined || current?.routing === undefined) {
+    return withDelivery;
   }
-  return { ...next, completionDelivery: current.completionDelivery };
+  return { ...withDelivery, routing: current.routing };
 }
 
 export function emptyProjection(

@@ -4621,15 +4621,142 @@ describe("OrchestratorMcpService provider resolution", () => {
               });
               const commands = (yield* Ref.get(dispatched)) as ReadonlyArray<{
                 readonly modelSelection: { readonly model: string };
+                readonly routing?: { readonly tier: string; readonly source: string };
               }>;
               assert.equal(commands.length, 4);
               assert.equal(commands[0]!.modelSelection.model, "exowatt/qwen4");
+              assert.equal(commands[0]!.routing?.tier, "cheap");
               assert.equal(commands[1]!.modelSelection.model, "exowatt-1m/claude-sonnet-5-5");
+              assert.equal(commands[1]!.routing?.tier, "balanced");
               assert.equal(commands[2]!.modelSelection.model, "exowatt-1m/claude-opus-5-5");
+              assert.equal(commands[2]!.routing?.tier, "strong");
               assert.equal(commands[3]!.modelSelection.model, "exowatt-1m/claude-opus-5-5");
+              assert.isUndefined(commands[3]!.routing);
             }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies)))),
           (prev) => setEnv(prev.flag, prev.url).pipe(Effect.asVoid),
         );
+      }),
+  );
+
+  it.effect(
+    "delegateTask respects exowattSubagentRouterEnabled=false off-switch and falls back cleanly on router outage",
+    () =>
+      Effect.gen(function* () {
+        const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const provider: ServerProvider = {
+          ...providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "exowatt-1m/claude-opus-5-5",
+          }),
+          models: [
+            {
+              slug: "exowatt-1m/claude-opus-5-5",
+              name: "Claude Opus 5.5",
+              isCustom: false,
+              capabilities: null,
+            },
+            {
+              slug: "exowatt/qwen4",
+              name: "Qwen 4",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+        };
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          origin: "app_owned",
+          childThreadId,
+          providerInstanceId: codexInstanceId,
+          model: "exowatt-1m/claude-opus-5-5",
+          status: "running",
+          result: null,
+        };
+        const makeDeps = (routerEnabled: boolean) =>
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              hasReceipt: () => Effect.succeed(false),
+              getThreadRecords: (id) =>
+                Effect.succeed(id === parentThreadId ? parentProjection([task]) : childProjection),
+              dispatch: (command) =>
+                Ref.update(dispatched, (list) => [...list, command]).pipe(
+                  Effect.as({
+                    sequence: 1,
+                    storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+                  } as never),
+                ),
+            }),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.succeed([provider]),
+            }),
+            adapterRegistryLayer([codexInstanceId]),
+            Layer.mock(ProjectService.ProjectService)({}),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            ServerSettings.layerTest({ exowattSubagentRouterEnabled: routerEnabled }),
+          );
+
+        const setEnv = (flag: string | undefined, url: string | undefined) =>
+          Effect.sync(() => {
+            const env = globalThis.process.env;
+            const prev = {
+              flag: env.P3_ROLE_SUBAGENT_ROUTER,
+              url: env.P3_SYSTEM1_ROUTER_URL,
+            };
+            if (flag === undefined) delete env.P3_ROLE_SUBAGENT_ROUTER;
+            else env.P3_ROLE_SUBAGENT_ROUTER = flag;
+            if (url === undefined) delete env.P3_SYSTEM1_ROUTER_URL;
+            else env.P3_SYSTEM1_ROUTER_URL = url;
+            return prev;
+          });
+
+        // 1. Off-switch: exowattSubagentRouterEnabled: false -> inherits parent model (never routes).
+        yield* Effect.acquireUseRelease(
+          setEnv("0", "off"),
+          () =>
+            Effect.gen(function* () {
+              const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+              yield* service.delegateTask(scope, {
+                task: "Search the repo for resolveTarget.",
+                role: "research",
+                mode: "async",
+                clientRequestId: "role-route-off-switch",
+              });
+            }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(makeDeps(false))))),
+          (prev) => setEnv(prev.flag, prev.url).pipe(Effect.asVoid),
+        );
+
+        // 2. Outage: unreachable router URL -> automatic fail-open to parent model (never fails/stalls).
+        yield* Effect.acquireUseRelease(
+          setEnv("1", "http://127.0.0.1:1"),
+          () =>
+            Effect.gen(function* () {
+              const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+              yield* service.delegateTask(scope, {
+                task: "Search the repo while router is down.",
+                role: "research",
+                mode: "async",
+                clientRequestId: "role-route-outage-fallback",
+              });
+            }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(makeDeps(true))))),
+          (prev) => setEnv(prev.flag, prev.url).pipe(Effect.asVoid),
+        );
+
+        const commands = (yield* Ref.get(dispatched)) as ReadonlyArray<{
+          readonly modelSelection: { readonly model: string };
+          readonly routing?: unknown;
+        }>;
+        assert.equal(commands.length, 2);
+        // Both commands fell back cleanly to the parent's model (`gpt-5.4` in parentProjection).
+        assert.equal(commands[0]!.modelSelection.model, "gpt-5.4");
+        assert.isUndefined(commands[0]!.routing);
+        assert.equal(commands[1]!.modelSelection.model, "gpt-5.4");
+        assert.isUndefined(commands[1]!.routing);
       }),
   );
 });

@@ -1,13 +1,18 @@
+import * as NodeOS from "node:os";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import type {
+  OrchestrationV2SubagentRouting,
   OrchestratorMcpTaskRole,
   ProviderOptionSelection,
   ServerProviderModel,
 } from "@t3tools/contracts";
 
-/** Maps a delegated task's semantic `role` (plus optional live System-1 judgment) to a catalog-validated model/effort. */
+/** Maps a delegated task's semantic `role` (plus live System-1 judgment) to a catalog-validated model/effort. */
 export type RoleRouterTier = "cheap" | "balanced" | "strong";
 
-/** Only medium or high reasoning — never light/low or max/xhigh. */
+/** Only medium or high reasoning — never light/low or max/xhigh (per Qwen4 high-vs-low A/B & policy). */
 export type RoleRouterEffort = "medium" | "high";
 
 export type RoleRouterPath = "single" | "cascade";
@@ -26,6 +31,9 @@ export interface RoleRouteDecision {
   readonly path: RoleRouterPath;
   readonly optionSelection: ProviderOptionSelection | undefined;
   readonly source: "system1" | "role_rule";
+  readonly confidence?: number;
+  readonly minConfidence?: number;
+  readonly rareClassTags?: ReadonlyArray<string>;
   readonly reasons?: ReadonlyArray<string>;
   readonly latencyMs?: number;
 }
@@ -35,12 +43,24 @@ export interface System1JudgeResponse {
   readonly tier: RoleRouterTier;
   readonly effort: RoleRouterEffort;
   readonly path: RoleRouterPath;
+  readonly confidence?: number;
+  readonly min_confidence?: number;
+  readonly rare_class_tags?: ReadonlyArray<string>;
   readonly reasons?: ReadonlyArray<string>;
   readonly latency_ms?: number;
 }
 
+export interface SubagentModelPolicy {
+  /** Explicit default model pin for unpinned subagents (`PHI_SUBAGENT_MODEL_DEFAULT` or settings `subagents.models.default`). */
+  readonly defaultModel?: string;
+  /** Allowed model glob patterns (`PHI_SUBAGENT_MODEL_ALLOW` or settings `subagents.models.allow`). Empty = unrestricted. */
+  readonly allow: ReadonlyArray<string>;
+}
+
 export const DEFAULT_SYSTEM1_ROUTER_URL = "https://router-s1.dev.exowatt.com";
 const DEFAULT_SYSTEM1_TIMEOUT_MS = 1_200;
+/** Minimum calibrated confidence below which the router considers itself unsure and falls back to baseline. */
+export const MIN_SYSTEM1_CONFIDENCE = 0.55;
 
 /** Tier-to-catalog matchers: self-hosted AWS gateway Qwen (`qwen4`) for cheap, Sonnet/Neon for balanced, Opus/Fable for strong (never OpenAI). */
 export const TIER_MODEL_MATCHERS: Readonly<Record<RoleRouterTier, ReadonlyArray<string>>> = {
@@ -50,7 +70,7 @@ export const TIER_MODEL_MATCHERS: Readonly<Record<RoleRouterTier, ReadonlyArray<
 };
 
 export const DEFAULT_ROLE_ROUTE_RULES: Readonly<Record<OrchestratorMcpTaskRole, RoleRouteRule>> = {
-  // Read-only research/exploration: Exowatt self-hosted Qwen on gateway ($0/tok hosted_vllm).
+  // Read-only research/exploration: Exowatt self-hosted Qwen4 on AWS gateway ($0/tok hosted_vllm) @ high.
   research: {
     tier: "cheap",
     preferredEffort: "high",
@@ -91,16 +111,136 @@ export const DEFAULT_ROLE_ROUTE_RULES: Readonly<Record<OrchestratorMcpTaskRole, 
 const EFFORT_OPTION_IDS = new Set(["thinkingLevel", "reasoningEffort", "effort"]);
 const ALLOWED_EFFORTS: ReadonlyArray<RoleRouterEffort> = ["medium", "high"];
 
+function globToRegExp(glob: string): RegExp {
+  const escaped = glob
+    .split("*")
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/gu, "\\$&"))
+    .join(".*");
+  return new RegExp(`^${escaped}$`, "iu");
+}
+
+/**
+ * Check whether `(modelSlug, effort)` satisfies Phi's subagent model allow-list grammar
+ * (`provider/id`, `provider/id:level`, `provider/id:l1|l2`, `*` globs, or bare `id`).
+ */
+export function isModelAllowedBySubagentPolicy(
+  modelSlug: string,
+  effort: RoleRouterEffort | undefined,
+  allowPatterns: ReadonlyArray<string>,
+): boolean {
+  if (allowPatterns.length === 0) return true;
+  const slash = modelSlug.indexOf("/");
+  const provider = slash >= 0 ? modelSlug.slice(0, slash) : "";
+  const id = slash >= 0 ? modelSlug.slice(slash + 1) : modelSlug;
+
+  for (const raw of allowPatterns) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const colon = trimmed.lastIndexOf(":");
+    const hasLevels = colon > trimmed.lastIndexOf("/");
+    const modelPart = hasLevels ? trimmed.slice(0, colon) : trimmed;
+    const levels = hasLevels
+      ? new Set(
+          trimmed
+            .slice(colon + 1)
+            .split("|")
+            .map((v) => v.trim())
+            .filter(Boolean),
+        )
+      : undefined;
+    if (levels !== undefined && effort !== undefined && !levels.has(effort)) {
+      continue;
+    }
+    const pSlash = modelPart.indexOf("/");
+    if (pSlash >= 0) {
+      const pPat = globToRegExp(modelPart.slice(0, pSlash));
+      const idPat = globToRegExp(modelPart.slice(pSlash + 1));
+      if (pPat.test(provider) && idPat.test(id)) return true;
+    } else {
+      const idPat = globToRegExp(modelPart);
+      if (idPat.test(id) || idPat.test(modelSlug)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Parse Phi's subagent model pin / allow-list policy from settings JSON + env
+ * (`PHI_SUBAGENT_MODEL_DEFAULT`, `PHI_SUBAGENT_MODEL_ALLOW`, and `settings.json` `subagents.models`).
+ */
+export function parseSubagentModelPolicy(
+  settingsJson: string | undefined,
+  env: Readonly<Record<string, string | undefined>> = globalThis.process.env,
+): SubagentModelPolicy {
+  const splitList = (value: string) =>
+    value
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+
+  let settingsDefault: string | undefined;
+  let settingsAllow: string[] = [];
+  if (settingsJson !== undefined) {
+    try {
+      const parsed = JSON.parse(settingsJson) as {
+        readonly subagents?: {
+          readonly models?: { readonly default?: unknown; readonly allow?: unknown };
+        };
+      };
+      const models = parsed?.subagents?.models;
+      if (typeof models?.default === "string" && models.default.trim().length > 0) {
+        settingsDefault = models.default.trim();
+      }
+      if (Array.isArray(models?.allow)) {
+        settingsAllow = models.allow
+          .filter((item): item is string => typeof item === "string")
+          .flatMap(splitList);
+      }
+    } catch {
+      // Malformed settings file means no user pin/allow-list configured.
+    }
+  }
+
+  const envDefault = env.PHI_SUBAGENT_MODEL_DEFAULT?.trim();
+  const envAllow = env.PHI_SUBAGENT_MODEL_ALLOW?.trim();
+  const defaultModel = envDefault || settingsDefault || undefined;
+  const allow = envAllow ? splitList(envAllow) : settingsAllow;
+  return {
+    ...(defaultModel === undefined ? {} : { defaultModel }),
+    allow,
+  };
+}
+
+/** Effect-native reader for Phi's subagent model policy (never fails). */
+export const readSubagentModelPolicyEffect = Effect.fn(
+  "roleSubagentRouter.readSubagentModelPolicy",
+)(function* (env: Readonly<Record<string, string | undefined>> = globalThis.process.env) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const agentDir = env.PI_CODING_AGENT_DIR?.trim() || path.join(NodeOS.homedir(), ".pi", "agent");
+  const raw = yield* fs
+    .readFileString(path.join(agentDir, "settings.json"))
+    .pipe(Effect.orElseSucceed(() => undefined));
+  return parseSubagentModelPolicy(raw, env);
+});
+
 function matchAdvertisedModel(
   models: ReadonlyArray<ServerProviderModel>,
   matchers: ReadonlyArray<string>,
+  effort: RoleRouterEffort,
+  allowPatterns: ReadonlyArray<string>,
 ): ServerProviderModel | undefined {
+  const allowed = (model: ServerProviderModel) =>
+    isModelAllowedBySubagentPolicy(model.slug, effort, allowPatterns);
+
   for (const matcher of matchers) {
     const needle = matcher.toLowerCase();
-    const exact = models.find((m) => m.slug.toLowerCase() === needle);
+    const exact = models.find((m) => m.slug.toLowerCase() === needle && allowed(m));
     if (exact !== undefined) return exact;
     const substring = models.find(
-      (m) => m.slug.toLowerCase().includes(needle) || m.name.toLowerCase().includes(needle),
+      (m) =>
+        (m.slug.toLowerCase().includes(needle) || m.name.toLowerCase().includes(needle)) &&
+        allowed(m),
     );
     if (substring !== undefined) return substring;
   }
@@ -137,16 +277,33 @@ function parseSystem1Judgment(raw: unknown): System1JudgeResponse | undefined {
   if (tier !== "cheap" && tier !== "balanced" && tier !== "strong") return undefined;
   if (effort !== "medium" && effort !== "high") return undefined;
   if (path !== "single" && path !== "cascade") return undefined;
+  const confidence =
+    typeof rec.confidence === "number" && Number.isFinite(rec.confidence)
+      ? rec.confidence
+      : undefined;
+  const minConfidence =
+    typeof rec.min_confidence === "number" && Number.isFinite(rec.min_confidence)
+      ? rec.min_confidence
+      : undefined;
+  const rareClassTags = Array.isArray(rec.rare_class_tags)
+    ? rec.rare_class_tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+    : undefined;
   const reasons = Array.isArray(rec.reasons)
     ? rec.reasons.filter((r): r is string => typeof r === "string")
     : undefined;
-  const latencyMs = typeof rec.latency_ms === "number" ? rec.latency_ms : undefined;
+  const latencyMs =
+    typeof rec.latency_ms === "number" && Number.isFinite(rec.latency_ms)
+      ? rec.latency_ms
+      : undefined;
   const model = typeof rec.model === "string" ? rec.model : undefined;
   return {
     tier,
     effort,
     path,
     ...(model === undefined ? {} : { model }),
+    ...(confidence === undefined ? {} : { confidence }),
+    ...(minConfidence === undefined ? {} : { min_confidence: minConfidence }),
+    ...(rareClassTags === undefined ? {} : { rare_class_tags: rareClassTags }),
     ...(reasons === undefined ? {} : { reasons }),
     ...(latencyMs === undefined ? {} : { latency_ms: latencyMs }),
   };
@@ -154,15 +311,20 @@ function parseSystem1Judgment(raw: unknown): System1JudgeResponse | undefined {
 
 /**
  * Pure programmatic fallback: maps `role` to a catalog-validated model/effort when `requestedModel`
- * is omitted; returns `undefined` to inherit the parent model when no rule matches.
+ * is omitted and no explicit subagent default pin is active; returns `undefined` to inherit the
+ * parent model when no rule matches or when disallowed by the user's allow-list.
  */
 export function resolveRoleSubagentRoute(input: {
   readonly role: OrchestratorMcpTaskRole | undefined;
   readonly requestedModel: string | undefined;
   readonly advertisedModels: ReadonlyArray<ServerProviderModel>;
+  readonly policy?: SubagentModelPolicy | undefined;
   readonly rules?: Readonly<Record<OrchestratorMcpTaskRole, RoleRouteRule>>;
 }): RoleRouteDecision | undefined {
   if (input.role === undefined || input.requestedModel !== undefined) {
+    return undefined;
+  }
+  if (input.policy?.defaultModel !== undefined) {
     return undefined;
   }
   if (input.advertisedModels.length === 0) {
@@ -170,7 +332,12 @@ export function resolveRoleSubagentRoute(input: {
   }
   const rules = input.rules ?? DEFAULT_ROLE_ROUTE_RULES;
   const rule = rules[input.role];
-  const matched = matchAdvertisedModel(input.advertisedModels, rule.modelMatchers);
+  const matched = matchAdvertisedModel(
+    input.advertisedModels,
+    rule.modelMatchers,
+    rule.preferredEffort,
+    input.policy?.allow ?? [],
+  );
   if (matched === undefined) {
     return undefined;
   }
@@ -186,9 +353,8 @@ export function resolveRoleSubagentRoute(input: {
 }
 
 /**
- * Calls our live System-1 judgment model (`POST /v1/judge`) with a strict timeout, mapping its
- * returned `(tier, effort, path)` against the provider's advertised catalog.
- * Fails open cleanly to `resolveRoleSubagentRoute` on timeout, network error, or catalog miss.
+ * Queries the System-1 judgment service with a strict timeout; returns `undefined` (pre-router baseline)
+ * on explicit model/default pins, allow-list rejection, outage, timeout, or low confidence.
  */
 export async function resolveSystem1SubagentRoute(input: {
   readonly task: string;
@@ -197,26 +363,34 @@ export async function resolveSystem1SubagentRoute(input: {
   readonly repo?: string | undefined;
   readonly requestedModel: string | undefined;
   readonly advertisedModels: ReadonlyArray<ServerProviderModel>;
+  readonly policy?: SubagentModelPolicy | undefined;
   readonly endpointUrl?: string | undefined;
   readonly apiKey?: string | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly minConfidence?: number | undefined;
   readonly fetchImpl?: typeof fetch | undefined;
 }): Promise<RoleRouteDecision | undefined> {
   if (input.requestedModel !== undefined || input.advertisedModels.length === 0) {
     return undefined;
   }
+  // Respect an explicit user/org pinned default subagent model (`subagents.models.default` / `PHI_SUBAGENT_MODEL_DEFAULT`).
+  if (input.policy?.defaultModel !== undefined) {
+    return undefined;
+  }
+
   const baseUrl = input.endpointUrl?.trim();
-  const fallback = () =>
-    resolveRoleSubagentRoute({
+  if (!baseUrl) {
+    // When `P3_SYSTEM1_ROUTER_URL=off` is explicitly set for rule-only testing, fall back to static role rules.
+    return resolveRoleSubagentRoute({
       role: input.role,
       requestedModel: input.requestedModel,
       advertisedModels: input.advertisedModels,
+      policy: input.policy,
     });
-  if (!baseUrl) {
-    return fallback();
   }
 
   const fetchFn = input.fetchImpl ?? globalThis.fetch;
+  const minConf = input.minConfidence ?? MIN_SYSTEM1_CONFIDENCE;
   try {
     const url = `${baseUrl.replace(/\/+$/, "")}/v1/judge`;
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -232,11 +406,20 @@ export async function resolveSystem1SubagentRoute(input: {
         ...(input.repo === undefined ? {} : { repo: input.repo }),
       }),
     });
-    if (!response.ok) return fallback();
+    if (!response.ok) return undefined;
     const judged = parseSystem1Judgment(await response.json());
-    if (judged === undefined) return fallback();
-    const matched = matchAdvertisedModel(input.advertisedModels, TIER_MODEL_MATCHERS[judged.tier]);
-    if (matched === undefined) return fallback();
+    if (judged === undefined) return undefined;
+    // Unsure check: if System-1 reports low calibrated confidence, fall back to pre-router baseline model.
+    if (judged.confidence !== undefined && judged.confidence < minConf) {
+      return undefined;
+    }
+    const matched = matchAdvertisedModel(
+      input.advertisedModels,
+      TIER_MODEL_MATCHERS[judged.tier],
+      judged.effort,
+      input.policy?.allow ?? [],
+    );
+    if (matched === undefined) return undefined;
     return {
       role: input.role,
       tier: judged.tier,
@@ -245,12 +428,37 @@ export async function resolveSystem1SubagentRoute(input: {
       path: judged.path,
       optionSelection: resolveEffortOption(matched, judged.effort),
       source: "system1",
+      ...(judged.confidence === undefined ? {} : { confidence: judged.confidence }),
+      ...(judged.min_confidence === undefined ? {} : { minConfidence: judged.min_confidence }),
+      ...(judged.rare_class_tags === undefined ? {} : { rareClassTags: judged.rare_class_tags }),
       ...(judged.reasons === undefined ? {} : { reasons: judged.reasons }),
       ...(judged.latency_ms === undefined ? {} : { latencyMs: judged.latency_ms }),
     };
   } catch {
-    return fallback();
+    // Slow, unreachable, or aborted -> automatic fail-open to pre-router baseline model.
+    return undefined;
   }
+}
+
+export function toSubagentRoutingMetadata(
+  decision: RoleRouteDecision,
+  baselineModel: string | undefined,
+): OrchestrationV2SubagentRouting {
+  return {
+    source: decision.source,
+    tier: decision.tier,
+    path: decision.path,
+    ...(decision.latencyMs === undefined
+      ? {}
+      : { latencyMs: Math.max(0, Math.round(decision.latencyMs)) }),
+    ...(decision.confidence === undefined ? {} : { confidence: decision.confidence }),
+    ...(decision.rareClassTags !== undefined && decision.rareClassTags.length > 0
+      ? { rareClassTags: [...decision.rareClassTags] }
+      : {}),
+    ...(baselineModel !== undefined && baselineModel.trim().length > 0
+      ? { baselineModel: baselineModel.trim() }
+      : {}),
+  };
 }
 
 export interface RoleRouterRuntimeConfig {
@@ -260,17 +468,29 @@ export interface RoleRouterRuntimeConfig {
   readonly timeoutMs: number;
 }
 
-/** Off by default until `P3_ROLE_SUBAGENT_ROUTER=1` (or `P3_SYSTEM1_ROUTER_URL` is explicitly set). */
-export function readRoleSubagentRouterConfig(
-  env: Readonly<Record<string, string | undefined>> = globalThis.process.env,
-): RoleRouterRuntimeConfig {
+/**
+ * ON by default for P3 Code subagent orchestration.
+ * Turn off via ServerSettings (`exowattSubagentRouterEnabled: false`) OR env (`P3_ROLE_SUBAGENT_ROUTER=0`).
+ * Never affects a thread's own model — only unpinned subagent/delegated tasks.
+ */
+export function readRoleSubagentRouterConfig(options?: {
+  readonly settingsEnabled?: boolean | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}): RoleRouterRuntimeConfig {
+  const env = options?.env ?? globalThis.process.env;
   const raw = env.P3_ROLE_SUBAGENT_ROUTER?.trim().toLowerCase();
+  const envOff = raw === "0" || raw === "false" || raw === "off";
+  const envOn = raw === "1" || raw === "true" || raw === "on";
+  // Disable cleanly under unit tests unless explicitly opted in, so unrelated offline test suites never make live HTTP calls.
+  const isTestEnv = env.VITEST === "true" || env.NODE_ENV === "test";
+  const settingsEnabled = options?.settingsEnabled ?? true;
+  const enabled = envOff ? false : envOn ? true : isTestEnv ? false : settingsEnabled;
+
   const explicitUrl = env.P3_SYSTEM1_ROUTER_URL?.trim();
-  const enabled = raw === "1" || raw === "true" || raw === "on" || Boolean(explicitUrl);
   const disableS1 = explicitUrl === "off" || explicitUrl === "none" || explicitUrl === "0";
   const parsedTimeout = Number(env.P3_SYSTEM1_ROUTER_TIMEOUT_MS);
   return {
-    enabled: enabled && raw !== "0" && raw !== "false" && raw !== "off",
+    enabled,
     system1Url: disableS1 ? undefined : explicitUrl || DEFAULT_SYSTEM1_ROUTER_URL,
     apiKey: env.P3_SYSTEM1_ROUTER_API_KEY?.trim() || undefined,
     timeoutMs:
@@ -282,6 +502,7 @@ export function readRoleSubagentRouterConfig(
 
 export function isRoleSubagentRouterEnabled(
   env: Readonly<Record<string, string | undefined>> = globalThis.process.env,
+  settingsEnabled = true,
 ): boolean {
-  return readRoleSubagentRouterConfig(env).enabled;
+  return readRoleSubagentRouterConfig({ env, settingsEnabled }).enabled;
 }
