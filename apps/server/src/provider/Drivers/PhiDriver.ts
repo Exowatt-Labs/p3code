@@ -205,6 +205,17 @@ export const phiModelLimitKey = (summary: ManagedPolicySummary | undefined) =>
  * (`activeModel`) is allowed. When none is left, the allowed slugs are offered as they are, so a
  * model can still be picked.
  */
+const fallbackPhiModel = (slug: string): ServerProviderModel => {
+  const slash = slug.indexOf("/");
+  return {
+    slug,
+    name: slug,
+    ...(slash > 0 ? { subProvider: slug.slice(0, slash) } : {}),
+    isCustom: false,
+    capabilities: EMPTY_PI_MODEL_CAPABILITIES,
+  };
+};
+
 export function filterPhiModels(
   models: ReadonlyArray<ServerProviderModel>,
   summary: ManagedPolicySummary | undefined,
@@ -218,21 +229,12 @@ export function filterPhiModels(
       ? [phiDefault]
       : []),
     ...allowed.flatMap((slug) => {
-      const model = models.find((candidate) => candidate.slug === slug);
-      return model === undefined || slug === PHI_DEFAULT_MODEL ? [] : [model];
+      if (slug === PHI_DEFAULT_MODEL) return [];
+      return [models.find((candidate) => candidate.slug === slug) ?? fallbackPhiModel(slug)];
     }),
   ];
   if (kept.length > 0) return kept;
-  return allowed.map((slug) => {
-    const slash = slug.indexOf("/");
-    return {
-      slug,
-      name: slug,
-      ...(slash > 0 ? { subProvider: slug.slice(0, slash) } : {}),
-      isCustom: false,
-      capabilities: EMPTY_PI_MODEL_CAPABILITIES,
-    };
-  });
+  return allowed.map(fallbackPhiModel);
 }
 
 /** The option Phi's effort control writes (provider-pi `thinkingCapabilities.ts`). */

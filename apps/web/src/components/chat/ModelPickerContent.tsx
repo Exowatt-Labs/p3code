@@ -409,6 +409,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const orgFavorites = phiFeaturedFavorites(
     useManagedPolicy(props.environmentId),
     props.instanceEntries,
+    personalFavorites,
   );
   const personalFavoriteKeys = new Set(
     personalFavorites

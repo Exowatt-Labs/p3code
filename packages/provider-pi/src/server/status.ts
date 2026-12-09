@@ -196,10 +196,10 @@ function parseDiscoveredModels(
  */
 const requestAvailableModels = (
   connection: PiRpcConnection,
-  flavor: PiProviderFlavor,
+  listAllModels: boolean,
   timeoutMs?: number,
 ) =>
-  flavor.listAllModels?.() === true
+  listAllModels
     ? connection.request({ type: "get_available_models", scope: "all" }, timeoutMs).pipe(
         Effect.catchIf(
           (error) => error._tag === "PiRpcError" && error.operation === "get_available_models",
@@ -252,6 +252,7 @@ const discoverPiTextGenerationModelSlugs = Effect.fn(
   launchArgs: ReadonlyArray<string>,
   cwd: string | undefined,
   flavor: PiProviderFlavor,
+  listAllModels: boolean,
 ) {
   const connection = yield* makePiDiscoveryConnection(
     piSettings,
@@ -261,7 +262,7 @@ const discoverPiTextGenerationModelSlugs = Effect.fn(
     flavor,
     true,
   );
-  const modelsData = yield* requestAvailableModels(connection, flavor);
+  const modelsData = yield* requestAvailableModels(connection, listAllModels);
   const models = yield* Effect.fromResult(parseDiscoveredModels(modelsData, undefined));
   return new Set(models.map((model) => model.slug));
 }, Effect.scoped);
@@ -273,6 +274,7 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
   cwd: string | undefined,
   flavor: PiProviderFlavor,
 ) {
+  const listAllModels = flavor.listAllModels?.() === true;
   const timeoutMs = resolveProviderProbeTimeoutMs("pi", PI_RPC_DISCOVERY_TIMEOUT_MS, environment);
   // This optional probe must finish before the normal discovery deadline so
   // it cannot discard an otherwise usable catalog and authentication state.
@@ -282,6 +284,7 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
     launchArgs,
     cwd,
     flavor,
+    listAllModels,
   ).pipe(
     // Pi exits before answering when launch args name a provider only an extension registers.
     Effect.catchIf(
@@ -304,7 +307,7 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
     flavor,
   );
   const stateData = yield* connection.request({ type: "get_state" }, timeoutMs);
-  const modelsData = yield* requestAvailableModels(connection, flavor, timeoutMs);
+  const modelsData = yield* requestAvailableModels(connection, listAllModels, timeoutMs);
   const commandsData = yield* connection
     .request({ type: "get_commands" }, timeoutMs)
     .pipe(Effect.orElseSucceed(() => undefined));

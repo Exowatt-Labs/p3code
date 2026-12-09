@@ -7,12 +7,14 @@
 import { getDescriptorStringValue } from "@t3tools/client-runtime/model-traits";
 import {
   type ManagedPhiModelPicker,
+  type ModelFavorite,
   managedPhiModelPickerTiers,
   type ManagedPolicySummary,
   type ProviderDriverKind,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 
+import { providerModelKey } from "../../modelOrdering";
 import { modelPickerTierKey } from "./modelPickerKeys";
 import { getTraitsSectionVisibility, type TraitsSelectionInput } from "./TraitsPicker";
 
@@ -69,11 +71,20 @@ export function phiFeaturedFavorites(
     readonly instanceId: ProviderInstanceId;
     readonly driverKind: ProviderDriverKind;
   }>,
+  personalFavorites: ReadonlyArray<Pick<ModelFavorite, "provider" | "model" | "options">> = [],
 ): Array<{ readonly provider: ProviderInstanceId; readonly model: string }> {
   const featured = policy?.limits?.providers?.phiFeaturedModels ?? [];
+  const personalFavoriteKeys = new Set(
+    personalFavorites
+      .filter((favorite) => !favorite.options?.length)
+      .map((favorite) => providerModelKey(favorite.provider, favorite.model)),
+  );
   return instanceEntries
     .filter((entry) => entry.driverKind === "phi")
-    .flatMap((entry) => featured.map((model) => ({ provider: entry.instanceId, model })));
+    .flatMap((entry) => featured.map((model) => ({ provider: entry.instanceId, model })))
+    .filter(
+      (favorite) => !personalFavoriteKeys.has(providerModelKey(favorite.provider, favorite.model)),
+    );
 }
 
 /** The tier a pick under `tier` applies, or null when the model takes no effort there. */

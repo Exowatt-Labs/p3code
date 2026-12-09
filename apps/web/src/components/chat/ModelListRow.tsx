@@ -140,6 +140,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
                   event.stopPropagation();
                 }}
                 disabled={Boolean(props.disabledReason)}
+                aria-disabled={props.orgFavorite || undefined}
                 aria-label={favoriteLabel}
               >
                 <StarIcon

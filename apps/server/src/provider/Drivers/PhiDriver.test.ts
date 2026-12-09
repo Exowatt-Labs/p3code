@@ -162,6 +162,12 @@ describe("Phi model policy", () => {
     ].map(phiModelLimitKey);
     assert.equal(new Set(keys).size, 6);
     assert.equal(phiModelLimitKey(withPicker(null)), phiModelLimitKey(withPicker(null)));
+    // Missing discovery metadata does not drop an allowed model from a partial inventory.
+    const partial = filterPhiModels([model("exowatt/opus")], policy, undefined);
+    assert.deepEqual(slugs(partial), ["exowatt/sonnet", "exowatt/opus"]);
+    assert.equal(partial[0]?.subProvider, "exowatt");
+    assert.equal(partial[1]?.name, "exowatt/opus");
+    assert.equal(partial[1]?.capabilities, null);
     // Nothing Phi listed is allowed: the allowed models are offered as they are.
     const offered = filterPhiModels([model("default")], policy, undefined);
     assert.deepEqual(slugs(offered), ["exowatt/sonnet", "exowatt/opus"]);

@@ -114,6 +114,15 @@ describe("phiFeaturedFavorites", () => {
       { provider: "work", model: "exowatt/gemini" },
       { provider: "work", model: "exowatt-1m/fable" },
     ]);
+    expect(
+      phiFeaturedFavorites(policy, entries, [
+        { provider: ProviderInstanceId.make("phi"), model: "exowatt/gemini" },
+      ]),
+    ).toEqual([
+      { provider: "phi", model: "exowatt-1m/fable" },
+      { provider: "work", model: "exowatt/gemini" },
+      { provider: "work", model: "exowatt-1m/fable" },
+    ]);
     expect(phiFeaturedFavorites(undefined, entries)).toEqual([]);
   });
 });

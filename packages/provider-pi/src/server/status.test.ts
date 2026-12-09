@@ -371,6 +371,7 @@ describe("PiProvider", () => {
   ])("$label", (row) =>
     Effect.gen(function* () {
       const scopes: Array<string> = [];
+      let listAllCalls = 0;
       const inventory: ScopedInventory = (scope) => {
         scopes.push(scope ?? "none");
         if (scope === undefined)
@@ -386,13 +387,17 @@ describe("PiProvider", () => {
       const spawner = yield* piDiscoverySpawner(inventory);
       const snapshot = yield* checkPiProviderStatus(settings, process.env, undefined, {
         ...PI_PROVIDER_FLAVOR,
-        listAllModels: () => row.listAll,
+        listAllModels: () => {
+          listAllCalls += 1;
+          return row.listAll;
+        },
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       assert.deepEqual(
         snapshot.models.map((model) => model.slug),
         row.slugs,
       );
       assert.deepEqual(scopes.toSorted(), row.scopes.toSorted());
+      assert.equal(listAllCalls, 1);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
