@@ -729,6 +729,26 @@ describe("OrgSignInController", () => {
       fingerprint: "sha256:abc",
       modelPicker: null,
     });
+    // Featured models keep only allowed ones, in the organization's order.
+    expect(
+      orgPolicyFromBootstrap(
+        decodeBootstrap({
+          ...old,
+          policy: {
+            phi_models: {
+              allowed: ["exowatt/opus", "exowatt-1m/fable", "exowatt/gemini"],
+              featured: ["exowatt/gemini", "acme/other", "exowatt-1m/fable", "exowatt/gemini"],
+            },
+          },
+        }).policy,
+      )?.phiFeatured,
+    ).toEqual(["exowatt/gemini", "exowatt-1m/fable"]);
+    expect(
+      orgPolicyFromBootstrap(
+        decodeBootstrap({ ...old, policy: { phi_models: { allowed: null, featured: null } } })
+          .policy,
+      ),
+    ).not.toHaveProperty("phiFeatured");
     // Every field may be missing or null, and an empty model list restricts nothing.
     expect(
       orgPolicyFromBootstrap(

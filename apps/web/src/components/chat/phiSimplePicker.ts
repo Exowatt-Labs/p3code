@@ -59,6 +59,23 @@ export function phiModelPickerFromPolicy(
   return { picker, allowedDrivers: providers?.allowedDrivers ?? [] };
 }
 
+/**
+ * The organization's featured Phi models (`limits.providers.phiFeaturedModels`) on each Phi
+ * instance, as favorites: the picker shows them with the person's own and never saves them.
+ */
+export function phiFeaturedFavorites(
+  policy: ManagedPolicySummary | undefined,
+  instanceEntries: ReadonlyArray<{
+    readonly instanceId: ProviderInstanceId;
+    readonly driverKind: ProviderDriverKind;
+  }>,
+): Array<{ readonly provider: ProviderInstanceId; readonly model: string }> {
+  const featured = policy?.limits?.providers?.phiFeaturedModels ?? [];
+  return instanceEntries
+    .filter((entry) => entry.driverKind === "phi")
+    .flatMap((entry) => featured.map((model) => ({ provider: entry.instanceId, model })));
+}
+
 /** The tier a pick under `tier` applies, or null when the model takes no effort there. */
 export const phiPickerTierLevel = (model: PhiPickerModel, tier: string) =>
   model.efforts?.[tier] === undefined ? null : tier;

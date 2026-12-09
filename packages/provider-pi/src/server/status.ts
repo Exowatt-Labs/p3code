@@ -23,6 +23,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "./mcpInjection.ts";
 import {
   makePiRpcConnection,
+  type PiRpcConnection,
   PiRpcError,
   PiRpcTimeoutError,
   piRecordField as recordField,
@@ -93,6 +94,12 @@ export interface PiProviderFlavor {
     models: ReadonlyArray<ServerProviderModel>,
     context: { readonly activeModel: string | undefined },
   ) => ReadonlyArray<ServerProviderModel>;
+  /**
+   * exowatt: true when the probe should list every model the runtime can run
+   * (`scope: "all"`), not only its enabled ones, so a policy's models show whatever the
+   * person's own settings enable. Read on every probe.
+   */
+  readonly listAllModels?: () => boolean;
 }
 
 export const PI_PROVIDER_FLAVOR: PiProviderFlavor = {
@@ -183,6 +190,24 @@ function parseDiscoveredModels(
   return Result.succeed(parsed);
 }
 
+/**
+ * exowatt: `get_available_models`, with `scope: "all"` when the flavor asks for every model. A
+ * runtime that rejects the scope (older Phi) is asked again without it.
+ */
+const requestAvailableModels = (
+  connection: PiRpcConnection,
+  flavor: PiProviderFlavor,
+  timeoutMs?: number,
+) =>
+  flavor.listAllModels?.() === true
+    ? connection.request({ type: "get_available_models", scope: "all" }, timeoutMs).pipe(
+        Effect.catchIf(
+          (error) => error._tag === "PiRpcError" && error.operation === "get_available_models",
+          () => connection.request({ type: "get_available_models" }, timeoutMs),
+        ),
+      )
+    : connection.request({ type: "get_available_models" }, timeoutMs);
+
 const makePiDiscoveryConnection = Effect.fnUntraced(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
@@ -236,7 +261,7 @@ const discoverPiTextGenerationModelSlugs = Effect.fn(
     flavor,
     true,
   );
-  const modelsData = yield* connection.request({ type: "get_available_models" });
+  const modelsData = yield* requestAvailableModels(connection, flavor);
   const models = yield* Effect.fromResult(parseDiscoveredModels(modelsData, undefined));
   return new Set(models.map((model) => model.slug));
 }, Effect.scoped);
@@ -279,7 +304,7 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
     flavor,
   );
   const stateData = yield* connection.request({ type: "get_state" }, timeoutMs);
-  const modelsData = yield* connection.request({ type: "get_available_models" }, timeoutMs);
+  const modelsData = yield* requestAvailableModels(connection, flavor, timeoutMs);
   const commandsData = yield* connection
     .request({ type: "get_commands" }, timeoutMs)
     .pipe(Effect.orElseSucceed(() => undefined));

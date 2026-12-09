@@ -134,20 +134,20 @@ describe("Phi model policy", () => {
     },
   });
 
-  it("offers only allowed models, and Phi's default only while it is an allowed one", () => {
+  it("offers only allowed models in policy order, and Phi's default only while it is an allowed one", () => {
     assert.deepEqual(slugs(filterPhiModels(listed, policy, "exowatt/opus")), [
       "default",
-      "exowatt/opus",
       "exowatt/sonnet",
+      "exowatt/opus",
     ]);
     assert.deepEqual(slugs(filterPhiModels(listed, policy, "other/kimi")), [
-      "exowatt/opus",
       "exowatt/sonnet",
+      "exowatt/opus",
     ]);
     // Without discovery P3 cannot tell what Phi's default is.
     assert.deepEqual(slugs(filterPhiModels(listed, policy, undefined)), [
-      "exowatt/opus",
       "exowatt/sonnet",
+      "exowatt/opus",
     ]);
     assert.strictEqual(filterPhiModels(listed, undefined, undefined), listed);
     // A new simple picker or default effort re-probes like a new model list: sign-in changed
@@ -191,14 +191,16 @@ describe("Phi model policy", () => {
       { ...model("exowatt/sonnet"), capabilities: levels(["low", "medium"]) },
     ];
     const defaults = (summary: ManagedPolicySummary) =>
-      selectPhiModels(found, summary, "other/kimi").map((entry) => [
-        entry.slug,
-        (entry.capabilities?.optionDescriptors ?? []).flatMap((descriptor) =>
-          descriptor.type === "select"
-            ? descriptor.options.filter((option) => option.isDefault).map((option) => option.id)
-            : [],
-        ),
-      ]);
+      selectPhiModels(found, summary, "other/kimi")
+        .toSorted((a, b) => a.slug.localeCompare(b.slug))
+        .map((entry) => [
+          entry.slug,
+          (entry.capabilities?.optionDescriptors ?? []).flatMap((descriptor) =>
+            descriptor.type === "select"
+              ? descriptor.options.filter((option) => option.isDefault).map((option) => option.id)
+              : [],
+          ),
+        ]);
     // Opus runs at Phi's level; Sonnet has no High and nothing above it, so Phi drops to Medium.
     assert.deepEqual(defaults(withPicker({ high: "high" })), [
       ["exowatt/opus", ["high"]],

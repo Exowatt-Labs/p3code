@@ -23,6 +23,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
   isFavorite: boolean;
+  /** exowatt: a favorite only because the organization features it; the star cannot unstar it. */
+  orgFavorite?: boolean;
   /** In Favorites every row is starred, so the star shows only on hover. */
   favoriteStarOnHover?: boolean;
   isSelected: boolean;
@@ -44,6 +46,11 @@ export const ModelListRow = memo(function ModelListRow(props: {
     name: props.name,
     subProvider: props.subProvider,
   };
+  const favoriteLabel = props.orgFavorite
+    ? "Featured by your organization"
+    : props.isFavorite
+      ? "Remove from favorites"
+      : "Add to favorites";
 
   const row = (
     <ComboboxItem
@@ -114,6 +121,11 @@ export const ModelListRow = memo(function ModelListRow(props: {
             Default
           </span>
         ) : null}
+        {props.orgFavorite ? (
+          <span className="text-muted-foreground/70 text-xs" data-model-org-favorite>
+            Org
+          </span>
+        ) : null}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -122,13 +134,13 @@ export const ModelListRow = memo(function ModelListRow(props: {
                 variant="ghost-muted"
                 onClick={(event) => {
                   event.stopPropagation();
-                  props.onToggleFavorite(props.instanceId, props.slug);
+                  if (!props.orgFavorite) props.onToggleFavorite(props.instanceId, props.slug);
                 }}
                 onKeyDown={(event) => {
                   event.stopPropagation();
                 }}
                 disabled={Boolean(props.disabledReason)}
-                aria-label={props.isFavorite ? "Remove from favorites" : "Add to favorites"}
+                aria-label={favoriteLabel}
               >
                 <StarIcon
                   className={cn(
@@ -142,7 +154,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
             }
           />
           <TooltipPopup side="top" align="center">
-            {props.isFavorite ? "Remove from favorites" : "Add to favorites"}
+            {favoriteLabel}
           </TooltipPopup>
         </Tooltip>
         {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}

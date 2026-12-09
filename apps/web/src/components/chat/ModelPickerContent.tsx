@@ -29,6 +29,7 @@ import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnaps
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
   isPhiTierRowSelected,
+  phiFeaturedFavorites,
   phiPickerTierLevel,
   phiTierLabel,
   phiTierRows,
@@ -86,6 +87,7 @@ import {
   type ProviderInstanceEntry,
 } from "../../providerInstances";
 import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
+import { useManagedPolicy } from "../../state/managedPolicy";
 
 type ModelPickerItem = {
   slug: string;
@@ -402,10 +404,28 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes this picker's mount to global keydown handlers
   useLayoutEffect(() => registerModelPickerContent(), []);
   const highlightedModelKeyRef = useRef<string | null>(null);
-  const { favorites } = useEnvironmentModelPreferences(props.environmentId);
+  const { favorites: personalFavorites } = useEnvironmentModelPreferences(props.environmentId);
+  // exowatt: the organization's featured Phi models count as favorites but are never saved.
+  const orgFavorites = phiFeaturedFavorites(
+    useManagedPolicy(props.environmentId),
+    props.instanceEntries,
+  );
+  const personalFavoriteKeys = new Set(
+    personalFavorites
+      .filter((fav) => !fav.options?.length)
+      .map((fav) => providerModelKey(fav.provider, fav.model)),
+  );
+  const orgOnlyFavoriteKeys = new Set(
+    orgFavorites
+      .map((fav) => providerModelKey(fav.provider, fav.model))
+      .filter((key) => !personalFavoriteKeys.has(key)),
+  );
+  const favorites = [...personalFavorites, ...orgFavorites];
   // exowatt: personal-default. A favorite with options is a saved combo with its own row; the
   // row stars keep marking the model alone.
-  const comboFavorites = favorites.filter((favorite) => (favorite.options?.length ?? 0) > 0);
+  const comboFavorites = personalFavorites.filter(
+    (favorite) => (favorite.options?.length ?? 0) > 0,
+  );
   const defaultSelection = useDefaultModel(props.environmentId).selection;
   const toggleCombo = useToggleFavoriteCombo(props.environmentId);
   const activeEntry = props.instanceEntries.find(
@@ -492,11 +512,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     gitCwd: props.workspaceCwd ?? null,
     instanceId: selectedInstanceId === "favorites" ? undefined : selectedInstanceId,
   });
-  const favoritesSet = new Set(
-    favorites
-      .filter((fav) => !fav.options?.length)
-      .map((fav) => providerModelKey(fav.provider, fav.model)),
-  );
+  const favoritesSet = new Set([...personalFavoriteKeys, ...orgOnlyFavoriteKeys]);
   const [expandedLegacyInstances, setExpandedLegacyInstances] = useState(
     () =>
       new Set<ProviderInstanceId>(
@@ -1338,6 +1354,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     acpRegistryAgentId={model.acpRegistryAgentId}
                     acpRegistryIconUrl={model.acpRegistryIconUrl}
                     isFavorite={favoritesSet.has(providerModelKey(model.instanceId, model.slug))}
+                    orgFavorite={orgOnlyFavoriteKeys.has(
+                      providerModelKey(model.instanceId, model.slug),
+                    )}
                     isSelected={
                       selectedModelKeys !== undefined
                         ? selectedModelKeySet.has(modelKey)

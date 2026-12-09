@@ -200,9 +200,10 @@ export const phiModelLimitKey = (summary: ManagedPolicySummary | undefined) =>
   ]);
 
 /**
- * exowatt: the Phi models P3 offers under the policy, out of those Phi lists. Phi's `default`
- * stays only while Phi's own default (`activeModel`) is allowed. When none is left, the allowed
- * slugs are offered as they are, so a model can still be picked.
+ * exowatt: the Phi models P3 offers under the policy, out of those Phi lists, in the policy's
+ * order (its default first). Phi's `default` stays, first, only while Phi's own default
+ * (`activeModel`) is allowed. When none is left, the allowed slugs are offered as they are, so a
+ * model can still be picked.
  */
 export function filterPhiModels(
   models: ReadonlyArray<ServerProviderModel>,
@@ -211,11 +212,16 @@ export function filterPhiModels(
 ): ReadonlyArray<ServerProviderModel> {
   const allowed = allowedPhiModels(summary);
   if (allowed === undefined) return models;
-  const kept = models.filter((model) =>
-    model.slug === PHI_DEFAULT_MODEL
-      ? activeModel !== undefined && allowed.includes(activeModel)
-      : allowed.includes(model.slug),
-  );
+  const phiDefault = models.find((model) => model.slug === PHI_DEFAULT_MODEL);
+  const kept = [
+    ...(phiDefault !== undefined && activeModel !== undefined && allowed.includes(activeModel)
+      ? [phiDefault]
+      : []),
+    ...allowed.flatMap((slug) => {
+      const model = models.find((candidate) => candidate.slug === slug);
+      return model === undefined || slug === PHI_DEFAULT_MODEL ? [] : [model];
+    }),
+  ];
   if (kept.length > 0) return kept;
   return allowed.map((slug) => {
     const slash = slug.indexOf("/");
@@ -502,6 +508,8 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
     let offeredModels: ReadonlyArray<ServerProviderModel> = [];
     const flavor: typeof PHI_PROVIDER_FLAVOR = {
       ...PHI_PROVIDER_FLAVOR,
+      // exowatt: a policy's models show even when the person's Phi settings don't enable them.
+      listAllModels: () => allowedPhiModels(serverSettings?.managedPolicy) !== undefined,
       selectModels: (models, context) => {
         activeModel = context.activeModel ?? activeModel;
         offeredModels = selectPhiModels(models, serverSettings?.managedPolicy, activeModel);
