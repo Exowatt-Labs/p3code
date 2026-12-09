@@ -939,7 +939,7 @@ export const OrchestrationV2SubagentRouting = Schema.Struct({
   /** System-1 inference latency in milliseconds when `source === "system1"`. */
   latencyMs: Schema.optional(NonNegativeInt),
   /** Calibrated router confidence in [0, 1] when `source === "system1"`. */
-  confidence: Schema.optional(Schema.Number),
+  confidence: Schema.optional(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
   /** Closed enum of rare-class tags for offline replay telemetry (never free-form strings). */
   rareClassTags: Schema.optional(Schema.Array(OrchestrationV2SubagentRoutingTag)),
   /** Model the child would have used before routing, for privacy-clean counterfactual telemetry. */

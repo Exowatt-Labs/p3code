@@ -4619,11 +4619,20 @@ describe("OrchestratorMcpService provider resolution", () => {
                 mode: "async",
                 clientRequestId: "role-route-pin",
               });
+              // Explicit target.options without target.model (e.g. effort: xhigh) is treated as an
+              // explicit caller choice for the parent model — never routed or rejected!
+              yield* service.delegateTask(scope, {
+                task: "Search with explicit options on parent.",
+                role: "research",
+                target: { options: [] },
+                mode: "async",
+                clientRequestId: "role-route-explicit-options",
+              });
               const commands = (yield* Ref.get(dispatched)) as ReadonlyArray<{
                 readonly modelSelection: { readonly model: string };
                 readonly routing?: { readonly tier: string; readonly source: string };
               }>;
-              assert.equal(commands.length, 4);
+              assert.equal(commands.length, 5);
               assert.equal(commands[0]!.modelSelection.model, "exowatt/qwen4");
               assert.equal(commands[0]!.routing?.tier, "cheap");
               assert.equal(commands[1]!.modelSelection.model, "exowatt-1m/claude-sonnet-5-5");
@@ -4632,6 +4641,8 @@ describe("OrchestratorMcpService provider resolution", () => {
               assert.equal(commands[2]!.routing?.tier, "strong");
               assert.equal(commands[3]!.modelSelection.model, "exowatt-1m/claude-opus-5-5");
               assert.isUndefined(commands[3]!.routing);
+              assert.equal(commands[4]!.modelSelection.model, "gpt-5.4");
+              assert.isUndefined(commands[4]!.routing);
             }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies)))),
           (prev) => setEnv(prev.flag, prev.url).pipe(Effect.asVoid),
         );

@@ -72,7 +72,7 @@ const APPROVED_SYSTEM1_MODEL = "p3-router-s1-r1";
 const SYSTEM1_TIMEOUT_MS = 1200;
 const SYSTEM1_MIN_CONFIDENCE = 0.55;
 const SYSTEM1_MIN_HEAD_CONFIDENCE = 0.45;
-const DISALLOWED_VENDOR_PATTERN = /\b(openai|gpt-)\b|openai-codex/i;
+const DISALLOWED_VENDOR_PATTERN = /(?:^|[^a-z0-9])(openai|gpt-)/i;
 const APPROVED_RARE_CLASS_TAGS = new Set(["stateful_root_cause", "multi_file_linked", "blast_radius_high"]);
 const TIER_MODEL_MATCHERS: Record<"cheap" | "balanced" | "strong", ReadonlyArray<string>> = {
   cheap: ["exowatt/qwen4", "qwen4"],
@@ -607,9 +607,8 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
           const baselineModel = ctx.model ? (ctx.model.provider + "/" + ctx.model.id) : undefined;
           const routeOne = async (item: Record<string, any>) => {
             if (!item || typeof item !== "object" || typeof item.task !== "string") return;
-            // Explicit pin/agent: clear any stale pending entry for this exact task and do not route.
+            // Explicit pin/agent: do not route (routed keys include model slug so siblings stay isolated).
             if (item.model || item.agent) {
-              routedSubagentsByExactTask.delete(item.task);
               return;
             }
             const itemName = typeof item.name === "string" ? item.name : undefined;
@@ -627,10 +626,12 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
               ...(judged.rareClassTags.length > 0 ? { rareClassTags: judged.rareClassTags } : {}),
               ...(baselineModel ? { baselineModel } : {}),
             };
-            // FIFO queue keyed by exact task string; consumed once when the run starts (never leaks to later calls).
-            const queue = routedSubagentsByExactTask.get(item.task) ?? [];
+            // Correlate by exact task + routed model (+ name when provided) so parallel pinned siblings
+            // sharing identical task text never consume a routed sibling's metadata.
+            const routeKey = JSON.stringify([item.task, slug, itemName ?? ""]);
+            const queue = routedSubagentsByExactTask.get(routeKey) ?? [];
             queue.push(routingMeta);
-            routedSubagentsByExactTask.set(item.task, queue);
+            routedSubagentsByExactTask.set(routeKey, queue);
           };
           if (typeof input.task === "string") await routeOne(input);
           else if (Array.isArray(input.tasks)) await Promise.all(input.tasks.map((t: any) => routeOne(t)));
@@ -864,11 +865,16 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const attachRouting = (id: string, run: Record<string, unknown>) => {
     if (run.routing !== undefined) return run;
     let routing = routingByRunId.get(id);
-    if (routing === undefined && typeof run.task === "string") {
-      const queue = routedSubagentsByExactTask.get(run.task);
+    if (routing === undefined && typeof run.task === "string" && typeof run.model === "string") {
+      const rawModel = run.model;
+      const colon = rawModel.lastIndexOf(":");
+      const modelSlug = colon > rawModel.lastIndexOf("/") ? rawModel.slice(0, colon) : rawModel;
+      const runName = typeof run.name === "string" ? run.name : "";
+      const routeKey = JSON.stringify([run.task, modelSlug, runName]);
+      const queue = routedSubagentsByExactTask.get(routeKey);
       if (queue && queue.length > 0) {
         routing = queue.shift();
-        if (queue.length === 0) routedSubagentsByExactTask.delete(run.task);
+        if (queue.length === 0) routedSubagentsByExactTask.delete(routeKey);
         if (routing !== undefined) routingByRunId.set(id, routing);
       }
     }

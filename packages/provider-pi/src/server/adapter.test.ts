@@ -4966,6 +4966,60 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect(
+    "preserves System-1 routing metadata when early setWidget arrives before tool_execution_end",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        const routing = {
+          source: "system1" as const,
+          tier: "cheap" as const,
+          path: "single" as const,
+          latencyMs: 172,
+          confidence: 0.91,
+        };
+        const run = {
+          id: "run-early-routing",
+          name: "early-audit",
+          task: "Find callers of resolveTarget.",
+          model: "exowatt/qwen4",
+          status: "running",
+        };
+        // Widget snapshot with routing arrives BEFORE tool_execution_end registers phiSubagentRuns.
+        yield* fake.emit({
+          type: "extension_ui_request",
+          id: "widget-early",
+          method: "setWidget",
+          widgetKey: PI_T3_PHI_SUBAGENTS_WIDGET,
+          widgetLines: [
+            `${PI_T3_PHI_SUBAGENTS_PREFIX}${JSON.stringify({ runs: [{ ...run, routing }] })}`,
+          ],
+        });
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "tc-early-routing",
+          toolName: "subagent",
+          isError: false,
+          result: { details: { runs: [{ ...run, status: "done", finalText: "ok" }] } },
+        });
+        const completed = yield* takeEvent(
+          (event) => event.type === "subagent.updated" && event.subagent.title === "early-audit",
+        );
+        if (completed.type !== "subagent.updated") return assert.fail("no subagent.updated");
+        assert.equal(completed.subagent.status, "completed");
+        assert.deepEqual(completed.subagent.routing, routing);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("interrupts lost Phi runs using their launch owner between turns", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
