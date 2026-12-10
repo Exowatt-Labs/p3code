@@ -6,7 +6,6 @@
  * @module FeadsService
  */
 import {
-  EXOWATT_FEADS_DEFAULT_BASE_URL,
   type ExowattFeadsConfigureInput,
   ExowattFeadsError,
   type ExowattFeadsPresenceStatus,
@@ -108,7 +107,7 @@ export interface FeadsServiceOptions {
 const encodeSecret = (config: FeadsStoredConfig): Uint8Array =>
   new TextEncoder().encode(encodeFeadsStoredConfig(config));
 
-export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServiceOptions = {}) {
+const make = Effect.fn("FeadsService.make")(function* (options: FeadsServiceOptions = {}) {
   const env = options.env ?? (yield* HostProcess.Environment);
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const http = yield* FeadsHttp.FeadsHttpClient;
@@ -325,19 +324,3 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
 
 export const layer = (options?: FeadsServiceOptions) =>
   Layer.effect(FeadsService, make(options ?? {}));
-
-/**
- * Feads that exists but is not configured, for suites that only need the
- * service in context (the Phi driver reads `resolvedConfig` to decide what
- * presence credential to forward). Override any field for a configured feads.
- */
-export const layerTest = (config?: Partial<FeadsResolvedConfig>) =>
-  Layer.mock(FeadsService)({
-    resolvedConfig: Effect.succeed({
-      token: null,
-      tokenSource: "none",
-      baseUrl: EXOWATT_FEADS_DEFAULT_BASE_URL,
-      defaultBoard: null,
-      ...config,
-    } satisfies FeadsResolvedConfig),
-  });

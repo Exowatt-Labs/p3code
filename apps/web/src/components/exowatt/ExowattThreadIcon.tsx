@@ -33,7 +33,7 @@ export function useExowattThreadIconName(
     : fallbackExowattThreadIcon(title);
 }
 
-export function ExowattFontAwesomeGlyph(props: {
+function ExowattFontAwesomeGlyph(props: {
   readonly icon: ExowattThreadIconName;
   readonly className?: string;
 }) {

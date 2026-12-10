@@ -148,7 +148,7 @@ interface Envelope {
  * door empties them and flags `available: false`; anything else only records
  * the error so the panel keeps showing what it last knew.
  */
-export function applyFeedOutcome<S extends Envelope, T>(
+function applyFeedOutcome<S extends Envelope, T>(
   previous: S,
   outcome: FeedOutcome<T>,
   now: string,
@@ -173,12 +173,12 @@ export function applyFeedOutcome<S extends Envelope, T>(
   }
 }
 
-export const isFeedFailure = (
+const isFeedFailure = (
   outcome: FeedOutcome<unknown>,
 ): outcome is Extract<FeedOutcome<unknown>, { readonly kind: "unauthorized" | "error" }> =>
   outcome.kind === "unauthorized" || outcome.kind === "error";
 
-export const make = Effect.fn("FeadsBridge.make")(function* (options: FeadsBridgeOptions = {}) {
+const make = Effect.fn("FeadsBridge.make")(function* (options: FeadsBridgeOptions = {}) {
   const random = options.random ?? Random.next;
   const feads = yield* FeadsService.FeadsService;
   const http = yield* FeadsHttp.FeadsHttpClient;

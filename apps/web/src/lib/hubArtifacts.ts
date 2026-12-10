@@ -32,7 +32,7 @@ const OUTPUT_KINDS: ReadonlySet<HubArtifactKind> = new Set([
   "note-output",
 ]);
 
-export function isHubOutputKind(kind: HubArtifactKind): boolean {
+function isHubOutputKind(kind: HubArtifactKind): boolean {
   return OUTPUT_KINDS.has(kind);
 }
 
@@ -802,7 +802,7 @@ const HOME_DIR_PATTERN =
   /^(\/Users\/[^/]+|\/home\/[^/]+|\/root|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=[\\/]|$)/u;
 
 /** The user's home directory as implied by a known absolute root. */
-export function hubHomeDirFromRoot(root: string | null | undefined): string | null {
+function hubHomeDirFromRoot(root: string | null | undefined): string | null {
   if (!root) return null;
   return HOME_DIR_PATTERN.exec(root)?.[0] ?? null;
 }
@@ -923,7 +923,7 @@ function groupMcpTools(artifacts: readonly HubArtifact[]): readonly HubMcpServer
  * "This turn" keeps what the latest run touched. Pinned and hand-added rows
  * stay too: the user put them there to keep them in view.
  */
-export function filterHubArtifactsByTurn(
+function filterHubArtifactsByTurn(
   artifacts: readonly HubArtifact[],
   turnFilter: HubTurnFilter,
   latestRunId: RunId | null,

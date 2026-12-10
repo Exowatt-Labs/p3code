@@ -33,7 +33,7 @@ export class HarnessLaunchEnvironment extends Context.Service<
   }
 >()("t3/provider/HarnessLaunchEnvironment") {}
 
-export function make(
+function make(
   loginShellEnvironment: Readonly<Record<string, string>> | undefined,
   fallbackEnvironment: NodeJS.ProcessEnv = process.env,
 ): HarnessLaunchEnvironment["Service"] {

@@ -6,7 +6,7 @@
  */
 import { piRecordField, piRecordString } from "@t3tools/provider-pi/server";
 
-export const PHI_WORKSPACE_STATE_ENTRY = "workspace-state";
+const PHI_WORKSPACE_STATE_ENTRY = "workspace-state";
 
 const PHI_WORKSPACE_END_STATES = [
   "complete",

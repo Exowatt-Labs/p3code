@@ -214,18 +214,18 @@ const withoutToken = ({ token: _token, ...link }: StoredLink): ExowattPeerEnviro
 const UNIX_PREFIX = "unix:";
 
 /** The socket path of a `unix:<absolute path>` link, or null for an http(s) one. */
-export const peerSocketPath = (httpBaseUrl: string): string | null =>
+const peerSocketPath = (httpBaseUrl: string): string | null =>
   httpBaseUrl.startsWith(UNIX_PREFIX) ? httpBaseUrl.slice(UNIX_PREFIX.length) : null;
 
 /** Where the desktop's SSH reverse forwards bind their sockets on this server. */
-export const peerSocketDirectory = (t3Home: string) => NodePath.join(t3Home, "peer");
+const peerSocketDirectory = (t3Home: string) => NodePath.join(t3Home, "peer");
 
 /**
  * Validate a peer origin (http(s), no userinfo, path, query or fragment) and store only the
  * origin. A `unix:` link must name a `.sock` directly in this server's own peer directory,
  * so a link can only dial the socket an SSH reverse forward bound with mode 0600.
  */
-export function normalizePeerBaseUrl(
+function normalizePeerBaseUrl(
   raw: string,
   t3Home: string,
 ): { readonly ok: true; readonly url: string } | PeerEnvironmentInvalidLinkError {

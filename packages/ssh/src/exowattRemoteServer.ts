@@ -46,14 +46,14 @@ export const EXOWATT_REMOTE_SERVER_INSTALL_SENTINEL = ".install-complete";
  * carry the `exowattP3Server` marker but no `exowattP3Compat`; they speak the
  * first revision.
  */
-export const EXOWATT_LEGACY_P3_SERVER_COMPAT = "p3.1";
+const EXOWATT_LEGACY_P3_SERVER_COMPAT = "p3.1";
 
 /**
  * Markers that identify a running server as a P3 build (see decide below):
  * an SSH-installed server, a versioned CLI, or the P3 Code desktop app's own
  * server when the remote is a Mac someone is also using directly.
  */
-export const EXOWATT_SERVER_COMMAND_MARKERS = [
+const EXOWATT_SERVER_COMMAND_MARKERS = [
   `/${EXOWATT_REMOTE_SERVER_ROOT}/`,
   "-exowatt.",
   "/P3 Code.app/Contents/",
@@ -231,7 +231,7 @@ process.stdout.write(
 );
 `;
 
-export const EXOWATT_REMOTE_PROBE_SCRIPT = `set -eu
+const EXOWATT_REMOTE_PROBE_SCRIPT = `set -eu
 @@T3_NODE_ENV_SCRIPT@@
 ensure_remote_node_path || true
 if ! command -v node >/dev/null 2>&1; then
@@ -244,14 +244,14 @@ NODE
 `;
 
 // Runs with the tarball on stdin; the login shell is not needed here.
-export const EXOWATT_REMOTE_UPLOAD_SCRIPT = `set -eu
+const EXOWATT_REMOTE_UPLOAD_SCRIPT = `set -eu
 INCOMING="$HOME/@@P3_ROOT@@/incoming"
 mkdir -p "$INCOMING"
 cat >"$INCOMING/@@P3_ARCHIVE@@.part"
 mv -f "$INCOMING/@@P3_ARCHIVE@@.part" "$INCOMING/@@P3_ARCHIVE@@"
 `;
 
-export const EXOWATT_REMOTE_INSTALL_SCRIPT = `set -eu
+const EXOWATT_REMOTE_INSTALL_SCRIPT = `set -eu
 @@T3_NODE_ENV_SCRIPT@@
 if ! ensure_remote_node_path; then
   printf 'Remote host is missing node on PATH. Install Node or configure a supported version manager for non-interactive shells.\\n' >&2

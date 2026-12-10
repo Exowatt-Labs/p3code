@@ -19,7 +19,7 @@ export interface ExowattPushDevServerAction {
   readonly push: () => Promise<ExowattPushDevServerResult>;
 }
 
-export function describeExowattSshTarget(target: DesktopSshEnvironmentTarget): string {
+function describeExowattSshTarget(target: DesktopSshEnvironmentTarget): string {
   const destination = target.alias.trim() || target.hostname.trim();
   return target.username ? `${target.username}@${destination}` : destination;
 }

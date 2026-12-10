@@ -11,7 +11,7 @@ import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 
-export function hasLiveProviderSession(
+function hasLiveProviderSession(
   projection: Pick<OrchestrationV2ThreadProjection, "providerSessions"> | null,
 ): boolean {
   return (
@@ -33,7 +33,7 @@ export function readRestartThreadSessionAvailability(ref: ScopedThreadRef): bool
 }
 
 /** The shell has no session field; the detail projection owns the attached sessions. */
-export async function canRestartThreadSession(ref: ScopedThreadRef): Promise<boolean> {
+async function canRestartThreadSession(ref: ScopedThreadRef): Promise<boolean> {
   return hasLiveProviderSession(await loadThreadProjection(ref));
 }
 

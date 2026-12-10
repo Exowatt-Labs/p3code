@@ -66,7 +66,7 @@ const toolError = (tool: McpSettingsToolName, detail: string) =>
  * human minted with `t3 agent token` / `t3 auth session issue`; a `provider-session`
  * belongs to an agent P3 itself started, which must not change the environment it runs in.
  */
-export const requireP3Access = Effect.fn("SettingsToolkit.requireP3Access")(function* (
+const requireP3Access = Effect.fn("SettingsToolkit.requireP3Access")(function* (
   tool: McpSettingsToolName,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
@@ -84,7 +84,7 @@ export const requireP3Access = Effect.fn("SettingsToolkit.requireP3Access")(func
  * instance can run, and the models it accepts. The full snapshot also carries
  * slash commands, skills and palette metadata that only the UI reads.
  */
-export function mcpSettingsProvider(provider: ServerProvider): McpSettingsProvider {
+function mcpSettingsProvider(provider: ServerProvider): McpSettingsProvider {
   return {
     instanceId: provider.instanceId,
     driver: provider.driver,

@@ -45,7 +45,7 @@ const STATUS_DOT: Record<ExowattBotStatusTone, string> = {
   idle: "bg-success",
 };
 
-export function ExowattBotStatusDot(props: {
+function ExowattBotStatusDot(props: {
   readonly status: string;
   readonly className?: string | undefined;
 }) {

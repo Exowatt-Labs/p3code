@@ -14,7 +14,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-export const APP_DISPLAY_NAME = isDevelopment
+const APP_DISPLAY_NAME = isDevelopment
   ? `${PRODUCT_BASE_NAME} (Dev)`
   : `${PRODUCT_BASE_NAME} (Beta)`;
 export const APP_BUNDLE_ID = isDevelopment

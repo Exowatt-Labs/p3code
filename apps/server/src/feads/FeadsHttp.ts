@@ -15,7 +15,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
-export const FEADS_HTTP_TIMEOUT = Duration.seconds(15);
+const FEADS_HTTP_TIMEOUT = Duration.seconds(15);
 
 export interface FeadsHttpRequest {
   /** `PUT` and `DELETE` are the runtime-presence door's; both carry a JSON body. */
@@ -49,7 +49,7 @@ export class FeadsHttpError extends Schema.TaggedError<FeadsHttpError>()("FeadsH
     return `feads request to ${this.url} failed (${this.reason}): ${this.detail}`;
   }
 }
-export const isFeadsHttpError = Schema.is(FeadsHttpError);
+const isFeadsHttpError = Schema.is(FeadsHttpError);
 
 export class FeadsHttpClient extends Context.Service<
   FeadsHttpClient,
@@ -67,7 +67,7 @@ export function parseFeadsJson(text: string): unknown {
   return Option.getOrElse(decodeLenientJson(trimmed), () => null);
 }
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
 
   const request: FeadsHttpClient["Service"]["request"] = (input) => {

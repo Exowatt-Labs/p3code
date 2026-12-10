@@ -90,7 +90,7 @@ function phiFallbackNotice(type: string, event: PiRpcRecord): string {
   return reason ? `${headline}: ${reason}` : headline;
 }
 
-export function makePhiSessionHooks(
+function makePhiSessionHooks(
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
 ): (context: PiAdapterV2SessionHookContext) => PiAdapterV2SessionHooks {
   return (context) => {
@@ -185,7 +185,7 @@ export function makePhiSessionHooks(
 // Phi's MCP extension reports every server's connect/OAuth status as a `notify`; as timeline
 // rows that is one warning per configured server on every new thread. Hub › Connectors and
 // Customize › MCP show that status instead.
-export const isPhiMcpStatusNotice = (message: string): boolean => message.startsWith("mcp: ");
+const isPhiMcpStatusNotice = (message: string): boolean => message.startsWith("mcp: ");
 
 export const makePhiAdapterV2Flavor = (
   idAllocator: IdAllocator.IdAllocatorV2["Service"],

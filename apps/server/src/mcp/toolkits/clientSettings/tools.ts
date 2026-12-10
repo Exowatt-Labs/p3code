@@ -16,7 +16,7 @@ const dependencies = [
   ServerSettings.ServerSettingsService,
 ];
 
-export const ClientSettingsApplyTool = Tool.make("client_settings_apply", {
+const ClientSettingsApplyTool = Tool.make("client_settings_apply", {
   description:
     "Set client-local P3 settings (appearance, fonts, sidebar layout, confirmations, browser defaults) on every client of this environment. These live in each client's own storage, so this records a push that connected clients apply immediately and later clients apply on connect; a preference the user changes afterwards sticks until the next push. Use settings_update for server settings instead.",
   parameters: ClientSettingsApplyInput,
@@ -27,7 +27,7 @@ export const ClientSettingsApplyTool = Tool.make("client_settings_apply", {
   .annotate(Tool.Title, "Push client settings")
   .annotate(Tool.Destructive, false);
 
-export const ClientSettingsPushGetTool = Tool.make("client_settings_push_get", {
+const ClientSettingsPushGetTool = Tool.make("client_settings_push_get", {
   description:
     "The last client-settings push recorded on this environment (patch and when it was set). Client settings themselves cannot be read from the server; this is what every client was last asked to apply. Read-only.",
   parameters: Tool.EmptyParams,

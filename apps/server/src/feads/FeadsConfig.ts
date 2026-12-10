@@ -12,8 +12,8 @@ import * as Schema from "effect/Schema";
 export const FEADS_CONFIG_SECRET = "exowatt-feads-config";
 
 export const FEADS_TOKEN_ENV = "P3_FEADS_TOKEN";
-export const FEADS_URL_ENV = "P3_FEADS_URL";
-export const FEADS_BOARD_ENV = "P3_FEADS_BOARD";
+const FEADS_URL_ENV = "P3_FEADS_URL";
+const FEADS_BOARD_ENV = "P3_FEADS_BOARD";
 
 export const FeadsStoredConfig = Schema.Struct({
   token: Schema.optionalKey(Schema.String),

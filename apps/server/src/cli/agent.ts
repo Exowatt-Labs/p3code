@@ -17,8 +17,8 @@ import * as ServerConfig from "../config.ts";
 import { readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { authLocationFlags, DurationFromString, resolveCliAuthConfig } from "./config.ts";
 
-export const DEFAULT_AGENT_TOKEN_LABEL = "coding-agent";
-export const DEFAULT_AGENT_TOKEN_TTL = Duration.days(30);
+const DEFAULT_AGENT_TOKEN_LABEL = "coding-agent";
+const DEFAULT_AGENT_TOKEN_TTL = Duration.days(30);
 /** Shown when no server is running, so the snippet is still paste-ready after a start. */
 export const AGENT_TOKEN_ORIGIN_PLACEHOLDER = "http://127.0.0.1:<port>";
 

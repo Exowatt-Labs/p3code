@@ -13,7 +13,7 @@ const dependencies = [
   ServerSettings.ServerSettingsService,
 ];
 
-export const ThreadFocusTool = Tool.make("thread_focus", {
+const ThreadFocusTool = Tool.make("thread_focus", {
   description:
     'Bring a thread on screen: every connected P3 client of this environment navigates to it. Use it when the user should look at a thread now, e.g. one that needs them. It does not pin, reorder or modify the thread; on macOS the caller still brings the P3 window forward (`open -a "P3 Code"`).',
   parameters: ThreadFocusInput,

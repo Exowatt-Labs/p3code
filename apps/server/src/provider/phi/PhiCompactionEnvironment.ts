@@ -5,13 +5,13 @@
  */
 
 /** Phi's switch for the context-aware compaction ladder. */
-export const PI_CONTEXT_BUDGET_ENV = "PI_CONTEXT_BUDGET";
+const PI_CONTEXT_BUDGET_ENV = "PI_CONTEXT_BUDGET";
 /** P3's default for the ladder: on (a user value still wins). */
-export const P3_PHI_CONTEXT_BUDGET_DEFAULT = "on";
+const P3_PHI_CONTEXT_BUDGET_DEFAULT = "on";
 /** Phi's host default for `compaction.softCeilingTokens`. */
-export const PI_COMPACTION_SOFT_CEILING_ENV = "PI_COMPACTION_SOFT_CEILING_TOKENS";
+const PI_COMPACTION_SOFT_CEILING_ENV = "PI_COMPACTION_SOFT_CEILING_TOKENS";
 /** P3's default soft ceiling: half of a 1M window, where Opus and Fable stay sharp. */
-export const P3_PHI_SOFT_CEILING_TOKENS = 500_000;
+const P3_PHI_SOFT_CEILING_TOKENS = 500_000;
 
 const isSet = (value: string | undefined): boolean => (value?.trim() ?? "") !== "";
 

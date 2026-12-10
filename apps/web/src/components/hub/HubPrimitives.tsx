@@ -15,13 +15,7 @@ import { cn } from "~/lib/utils";
  * stays readable. RTL flips which end overflows; the LRM bookends keep the
  * separators of an LTR path in their written order inside that RTL box.
  */
-export function HubPathText({
-  value,
-  className,
-}: {
-  value: string;
-  className?: string | undefined;
-}) {
+function HubPathText({ value, className }: { value: string; className?: string | undefined }) {
   return <span className={cn("truncate text-left [direction:rtl]", className)}>{`‎${value}‎`}</span>;
 }
 
@@ -62,7 +56,7 @@ export function HubIconTile({
   );
 }
 
-export function HubCountBadge({
+function HubCountBadge({
   value,
   tone = "neutral",
   label,

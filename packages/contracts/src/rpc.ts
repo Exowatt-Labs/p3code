@@ -1320,7 +1320,7 @@ export const WsExowattPushLogRpc = Rpc.make(WS_METHODS.exowattPushLog, {
   error: Schema.Union([ExowattPushError, EnvironmentAuthorizationError]),
 });
 
-export const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
+const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
   payload: Schema.Struct({}),
   success: SourceControlDiscoveryResult,
   error: EnvironmentAuthorizationError,

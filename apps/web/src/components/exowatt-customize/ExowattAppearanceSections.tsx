@@ -45,7 +45,7 @@ const SORT_LABELS: Record<ExowattSidebarThreadSortMode, string> = {
   manual: "Manual",
 };
 
-export const DEV_ACCENT_LOCK_NOTE = "Dev build uses the blueprint theme";
+const DEV_ACCENT_LOCK_NOTE = "Dev build uses the blueprint theme";
 
 function AccentPicker({
   value,

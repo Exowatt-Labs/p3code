@@ -1444,7 +1444,7 @@ export const layerInProcessMcpServer = McpServer.middleware<{
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
 // exowatt: the P3 toolkits, gated by the "command-center" capability.
-export const layerExowattToolkits = Layer.mergeAll(
+const layerExowattToolkits = Layer.mergeAll(
   toolkitRegistration(ThreadsToolkit, ThreadsToolkitHandlersLive),
   toolkitRegistration(ThreadFocusToolkit, ThreadFocusToolkitHandlersLive),
   toolkitRegistration(ThreadHubToolkit, ThreadHubToolkitHandlersLive),

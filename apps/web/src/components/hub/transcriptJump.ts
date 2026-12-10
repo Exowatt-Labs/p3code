@@ -3,7 +3,7 @@
  * first call's id, so try the item's row, then its work group, then the turn's user message, and
  * report false when none is mounted so the caller can say so.
  */
-export function transcriptRowElement(rowId: string): HTMLElement | null {
+function transcriptRowElement(rowId: string): HTMLElement | null {
   if (typeof document === "undefined") return null;
   const id = CSS.escape(rowId);
   return document.querySelector<HTMLElement>(

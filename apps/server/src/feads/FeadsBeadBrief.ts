@@ -14,7 +14,7 @@ import {
 /** How many of the most recent comments the brief carries. */
 export const FEADS_BRIEF_MAX_COMMENTS = 10;
 /** A brief is a prompt, not an archive: one comment is cut at this length. */
-export const FEADS_BRIEF_MAX_COMMENT_CHARS = 1_000;
+const FEADS_BRIEF_MAX_COMMENT_CHARS = 1_000;
 const MAX_TITLE_LENGTH = 80;
 
 export interface FeadsBeadComment {
@@ -62,7 +62,7 @@ function truncate(text: string, max: number): string {
 }
 
 /** `title` when feads knows one, else the bead id so the thread is never nameless. */
-export function feadsBeadTitle(input: FeadsBeadBriefInput): string {
+function feadsBeadTitle(input: FeadsBeadBriefInput): string {
   const title = trimmed(input.issue?.title) ?? trimmed(input.notification?.issueTitle);
   return truncate(title === null ? input.issueId : `${input.issueId} ${title}`, MAX_TITLE_LENGTH);
 }

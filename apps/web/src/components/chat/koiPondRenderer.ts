@@ -171,7 +171,7 @@ function smooth(e0: number, e1: number, x: number): number {
 }
 
 /** Distance swum by time t: about 0.2 body lengths a second, gliding a little faster and slower. */
-export function koiSwum(koi: KoiSwimmer, t: number): number {
+function koiSwum(koi: KoiSwimmer, t: number): number {
   return (
     0.2 *
     koi.length *
@@ -733,7 +733,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
 }
 
 /** Frame counters for perf checks and tests; plain numbers, nothing touches the DOM. */
-export const koiPondStats = { frames: 0, drawMs: 0, maxDrawMs: 0 };
+const koiPondStats = { frames: 0, drawMs: 0, maxDrawMs: 0 };
 
 /**
  * Runs the pond at a capped frame rate. Reduced motion paints one still frame. The loop stops while
