@@ -35,7 +35,7 @@ const MAX_PARAM = 4096;
 
 const randomToken = () => NodeCrypto.randomBytes(32).toString("base64url");
 
-export const pkceChallenge = (verifier: string) =>
+const pkceChallenge = (verifier: string) =>
   NodeCrypto.createHash("sha256").update(verifier).digest("base64url");
 
 const sameText = (a: string, b: string) => {
@@ -68,7 +68,7 @@ const escapeHtml = (text: string) =>
   );
 
 /** A self-contained page: no scripts, no external assets, light and dark. */
-export function loopbackPage(title: string, detail: string): string {
+function loopbackPage(title: string, detail: string): string {
   return [
     "<!doctype html>",
     '<html lang="en"><head><meta charset="utf-8">',

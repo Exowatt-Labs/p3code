@@ -162,7 +162,7 @@ export function PetSprite(props: PetSpriteProps) {
   );
 }
 
-export function resolvePetAtlasSide(side: PetSide, dragDirection: PetSide | null): PetSide {
+function resolvePetAtlasSide(side: PetSide, dragDirection: PetSide | null): PetSide {
   if (dragDirection === "right") return "left";
   if (dragDirection === "left") return "right";
   return side;

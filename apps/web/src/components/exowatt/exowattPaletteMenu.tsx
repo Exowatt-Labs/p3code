@@ -12,7 +12,7 @@ import {
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { formatExowattVersionLabel } from "./ExowattVersionLabel";
 
-export const EXOWATT_PALETTE_MENU_VALUE = "action:exowatt-menu";
+const EXOWATT_PALETTE_MENU_VALUE = "action:exowatt-menu";
 export const EXOWATT_PALETTE_MENU_GROUP = "exowatt-go-to";
 export const EXOWATT_PALETTE_MENU_TITLE = "P3 Code";
 const EXOWATT_ABOUT_VALUE = "action:exowatt-about";

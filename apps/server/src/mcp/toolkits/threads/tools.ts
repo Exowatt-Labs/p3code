@@ -83,7 +83,7 @@ export const ProjectListTool = Tool.make("project_list", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ProjectCreateTool = Tool.make("project_create", {
+const ProjectCreateTool = Tool.make("project_create", {
   description:
     "Add a project rooted at a directory on this server, so threads can be created in it. Give it a default model unless every thread_create will name one.",
   parameters: ThreadsCreateProjectInput,
@@ -94,7 +94,7 @@ export const ProjectCreateTool = Tool.make("project_create", {
   .annotate(Tool.Title, "Create project")
   .annotate(Tool.Destructive, false);
 
-export const ProjectUpdateTool = Tool.make("project_update", {
+const ProjectUpdateTool = Tool.make("project_update", {
   description:
     "Change a project's settings, covering everything in the Project Settings dialog: name, workspace root, default model, default thread environment, favicon, and the script list. Pass only the fields to change; `scripts` replaces the whole list, so read it from project_list first.",
   parameters: ThreadsUpdateProjectInput,
@@ -106,7 +106,7 @@ export const ProjectUpdateTool = Tool.make("project_update", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ProjectDeleteTool = Tool.make("project_delete", {
+const ProjectDeleteTool = Tool.make("project_delete", {
   description:
     "Delete a project. Destructive and permanent: pass `confirm: true`, and `force: true` when it still has threads. Ask the user first.",
   parameters: ThreadsDeleteProjectInput,
@@ -195,7 +195,7 @@ export const ThreadDetailTool = Tool.make("thread_detail", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ThreadDiffTool = Tool.make("thread_diff", {
+const ThreadDiffTool = Tool.make("thread_diff", {
   description:
     "Read the code a thread changed, as a unified diff between its turn checkpoints. Pass `turnCount` for one turn, `fromTurnCount` + `toTurnCount` for a range, or `full: true` with `toTurnCount` for everything the thread changed. The patch is truncated at `maxChars` (20000 by default) and says so. Read-only.",
   parameters: ThreadsDiffInput,
@@ -228,7 +228,7 @@ export const ThreadCreateTool = Tool.make("thread_create", {
   .annotate(Tool.Title, "Create thread")
   .annotate(Tool.Destructive, false);
 
-export const ThreadUpdateTool = Tool.make("thread_update", {
+const ThreadUpdateTool = Tool.make("thread_update", {
   description:
     "Change a thread without sending it a message: rename it (or `regenerateTitle: true` to have the server re-derive one), switch its model, permission mode or interaction mode for the next turn, set its branch or worktree, pin or unpin it, snooze it until a time or wake it, settle or unsettle it, archive or restore it. Pass only the fields to change. Does not interrupt a running turn.",
   parameters: ThreadsUpdateInput,
@@ -240,7 +240,7 @@ export const ThreadUpdateTool = Tool.make("thread_update", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ThreadRespondTool = Tool.make("thread_respond", {
+const ThreadRespondTool = Tool.make("thread_respond", {
   description:
     "Pass the user's answer to a thread that has a real pending approval or question. For an approval pass `decision`; for a question pass `answers` keyed by question id (see thread_status.pendingRequests). `requestId` may be omitted when the thread has exactly one pending request. Phi `awaiting-human` hand-backs are passive: use thread_forward to start the next turn with the user's text, not thread_respond. Only pass through what the user actually said; never decide for them.",
   parameters: ThreadsRespondInput,
@@ -251,7 +251,7 @@ export const ThreadRespondTool = Tool.make("thread_respond", {
   .annotate(Tool.Title, "Respond on the user's behalf")
   .annotate(Tool.Destructive, false);
 
-export const ThreadInterruptTool = Tool.make("thread_interrupt", {
+const ThreadInterruptTool = Tool.make("thread_interrupt", {
   description:
     "Stop the turn a thread is running, the way the composer's stop button does. The thread keeps its session and history, so it can be sent a new message right after. Pass `turnId` (thread_status.latestRun.runId) to be sure you are stopping the run you looked at.",
   parameters: ThreadsInterruptInput,
@@ -262,7 +262,7 @@ export const ThreadInterruptTool = Tool.make("thread_interrupt", {
   .annotate(Tool.Title, "Interrupt running turn")
   .annotate(Tool.Destructive, false);
 
-export const ThreadStopTool = Tool.make("thread_stop", {
+const ThreadStopTool = Tool.make("thread_stop", {
   description:
     "Shut down a thread's provider session, freeing the model process, without archiving the thread or losing its history. The next message starts a fresh session. Use thread_interrupt to stop just the running turn.",
   parameters: ThreadsThreadTargetInput,
@@ -274,7 +274,7 @@ export const ThreadStopTool = Tool.make("thread_stop", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ThreadDeleteTool = Tool.make("thread_delete", {
+const ThreadDeleteTool = Tool.make("thread_delete", {
   description:
     "Delete a thread and its history. Destructive and permanent: there is no undo and no archive to restore from; prefer thread_update with `archived: true`. Pass `confirm: true`. Ask the user first.",
   parameters: ThreadsDeleteThreadInput,
@@ -285,7 +285,7 @@ export const ThreadDeleteTool = Tool.make("thread_delete", {
   .annotate(Tool.Title, "Delete thread")
   .annotate(Tool.Destructive, true);
 
-export const ThreadPinTool = Tool.make("thread_pin", {
+const ThreadPinTool = Tool.make("thread_pin", {
   description:
     "Pin a thread to the top of the sidebar. Pass `orderKey` to place it in the pinned order; omit it to let the block fall back to creation order.",
   parameters: ThreadsPinInput,
@@ -297,7 +297,7 @@ export const ThreadPinTool = Tool.make("thread_pin", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ThreadUnpinTool = Tool.make("thread_unpin", {
+const ThreadUnpinTool = Tool.make("thread_unpin", {
   description: "Unpin a thread, returning it to the ordinary sidebar list.",
   parameters: ThreadsThreadTargetInput,
   success: ThreadsMutationResult,
@@ -308,7 +308,7 @@ export const ThreadUnpinTool = Tool.make("thread_unpin", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ThreadPinReorderTool = Tool.make("thread_pin_reorder", {
+const ThreadPinReorderTool = Tool.make("thread_pin_reorder", {
   description:
     "Move an already-pinned thread within the pinned order by writing its `orderKey`. Pinned threads sort by plain string comparison of these keys, so only this thread changes; read the neighbours' keys from thread_detail and pick one that sorts between them.",
   parameters: ThreadsPinReorderInput,
@@ -320,7 +320,7 @@ export const ThreadPinReorderTool = Tool.make("thread_pin_reorder", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ThreadSnoozeTool = Tool.make("thread_snooze", {
+const ThreadSnoozeTool = Tool.make("thread_snooze", {
   description:
     "Hide a thread from the active list until a time you name (`snoozedUntil`, ISO). Nothing is stopped or lost; the thread simply stops asking for attention until then.",
   parameters: ThreadsSnoozeInput,
@@ -332,7 +332,7 @@ export const ThreadSnoozeTool = Tool.make("thread_snooze", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ThreadUnsnoozeTool = Tool.make("thread_unsnooze", {
+const ThreadUnsnoozeTool = Tool.make("thread_unsnooze", {
   description: "Wake a snoozed thread now, before its snooze time.",
   parameters: ThreadsThreadTargetInput,
   success: ThreadsMutationResult,
@@ -343,7 +343,7 @@ export const ThreadUnsnoozeTool = Tool.make("thread_unsnooze", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ThreadRevertTool = Tool.make("thread_revert", {
+const ThreadRevertTool = Tool.make("thread_revert", {
   description:
     "Roll a thread's workspace back to one of its turn checkpoints, discarding every file change made after it. Destructive: read thread_diff first, pass `confirm: true`, and only when the user asked.",
   parameters: ThreadsRevertInput,

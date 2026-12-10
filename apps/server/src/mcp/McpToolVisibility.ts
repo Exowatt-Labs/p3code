@@ -41,12 +41,12 @@ export const EXOWATT_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(
 );
 
 /** The experimental thread-signal tools, also gated by the "thread-signals" capability. */
-export const EXOWATT_THREAD_SIGNAL_TOOL_NAMES: ReadonlySet<string> = new Set(
+const EXOWATT_THREAD_SIGNAL_TOOL_NAMES: ReadonlySet<string> = new Set(
   Object.keys(ThreadSignalsToolkit.tools),
 );
 
 /** The only tools a linked environment's session may list or call. */
-export const EXOWATT_PEER_SESSION_TOOL_NAMES: ReadonlySet<string> = new Set([
+const EXOWATT_PEER_SESSION_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...EXOWATT_THREADS_FORWARDABLE_TOOLS,
   "environment_list",
 ]);
@@ -230,7 +230,7 @@ export const filterMcpToolsListResponse = (
   return HttpServerResponse.setBody(response, HttpBody.text(rewritten, body.contentType));
 };
 
-export const PEER_INBOUND_OFF_MESSAGE =
+const PEER_INBOUND_OFF_MESSAGE =
   "This environment does not accept agents from your other environments; turn on Settings › Sharing & access › Agents from my other environments may act here on this environment.";
 
 export const peerInboundOffResponse = () =>

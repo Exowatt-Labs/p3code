@@ -125,7 +125,7 @@ import {
 } from "./tools.ts";
 
 /** Longest a single `thread_listen` call blocks before returning `timeout`. */
-export const THREADS_LISTEN_MAX_MS = 10 * 60 * 1_000;
+const THREADS_LISTEN_MAX_MS = 10 * 60 * 1_000;
 /** Re-read the shell this often even without an event, in case one was missed. */
 const LISTEN_SAFETY_POLL_MS = 30_000;
 const MAX_DERIVED_TITLE_LENGTH = 80;
@@ -161,7 +161,7 @@ type Shell = OrchestrationV2ThreadShell;
  * The shell as the thread header and sidebar row see it. `pinned`, `settled`
  * and `archived` are the derived booleans the UI renders, not the raw stamps.
  */
-export function threadsThreadDetail(
+function threadsThreadDetail(
   shell: Shell,
   pendingRequests: ReadonlyArray<ThreadsPendingRequest> = [],
 ): ThreadsThreadDetail {
@@ -181,7 +181,7 @@ export function threadsThreadDetail(
   };
 }
 
-export function truncateText(
+function truncateText(
   text: string,
   maxChars: number,
 ): { readonly text: string; readonly truncated: boolean } {

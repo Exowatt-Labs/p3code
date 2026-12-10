@@ -40,7 +40,7 @@ export function parseExowattRemoteServerArchiveVersion(fileName: string): Option
   return version.length > 0 ? Option.some(version) : Option.none();
 }
 
-export function resolveExowattRemoteServerArchivePath(input: {
+function resolveExowattRemoteServerArchivePath(input: {
   readonly path: Path.Path;
   readonly resourcesPath: string;
   readonly appVersion: string;

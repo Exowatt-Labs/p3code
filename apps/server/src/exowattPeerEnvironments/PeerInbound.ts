@@ -17,7 +17,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ServerSettings from "../serverSettings.ts";
 import { isPeerMessageId, peerInboundAllows } from "./PeerGate.ts";
 
-export const revokePeerSessions = Effect.fn("PeerInbound.revokePeerSessions")(function* () {
+const revokePeerSessions = Effect.fn("PeerInbound.revokePeerSessions")(function* () {
   const sessions = yield* SessionStore.SessionStore;
   const active = yield* sessions.listActive();
   let revoked = 0;

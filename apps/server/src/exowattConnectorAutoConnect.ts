@@ -47,7 +47,7 @@ import { readPersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import * as ServerSettings from "./serverSettings.ts";
 
 /** How often a running server re-checks the harness configs. */
-export const EXOWATT_AUTO_CONNECT_INTERVAL = Duration.hours(12);
+const EXOWATT_AUTO_CONNECT_INTERVAL = Duration.hours(12);
 
 const ROTATE_WITHIN = Duration.days(EXOWATT_AUTO_CONNECT_ROTATE_WITHIN_DAYS);
 
@@ -107,7 +107,7 @@ export function bearerTokenFromHeaders(headers: Readonly<Record<string, string>>
  * HTTP entry already dialling this server's `/mcp` under another name, so a
  * hand-written entry is rotated rather than duplicated.
  */
-export function findP3Entry(
+function findP3Entry(
   entries: ReadonlyArray<HarnessMcpEntry>,
   url: string,
 ): HarnessMcpEntry | undefined {
@@ -151,7 +151,7 @@ export class ExowattConnectorAutoConnect extends Context.Service<
   }
 >()("t3/exowattConnectorAutoConnect") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* ServerSettings.ServerSettingsService;

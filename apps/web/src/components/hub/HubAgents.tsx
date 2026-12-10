@@ -37,7 +37,7 @@ const MAX_ROWS = 5;
 const AGENTS_DESCRIPTION =
   "Helper agents this thread spawned: provider subagents and delegated tasks. Running ones first with what they are doing and a timer; finished ones dimmed with their final duration. Click one to open its thread.";
 
-export function hubAgentModelLabel(
+function hubAgentModelLabel(
   model: string | null,
   provider: ServerProvider | undefined,
 ): string | null {

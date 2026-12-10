@@ -1,7 +1,7 @@
 # Roadrunner CI (Woodpecker + Dagger, https://cicd.apps.exowatt.com); port of the GitHub Actions
 # "CI" workflow: desktop build + built web client boot check, Rust crates, release smoke. Lint
-# (knip + vp check) runs only on a manual pipeline with variable LINT=1, as before (knip is not
-# clean yet). Not a required check (pr-check.yaml is). Job bodies: exowatt/rr-ci.sh.
+# (knip + vp check) runs only on a manual pipeline with variable LINT=1, as before. Not a
+# required check (pr-check.yaml is). Job bodies: exowatt/rr-ci.sh.
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
   tier: "0"

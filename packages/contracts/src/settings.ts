@@ -91,7 +91,7 @@ export const ExowattSidebarThreadSortMode = Schema.Literals([
   "manual",
 ]);
 export type ExowattSidebarThreadSortMode = typeof ExowattSidebarThreadSortMode.Type;
-export const DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE: ExowattSidebarThreadSortMode = "activity";
+const DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE: ExowattSidebarThreadSortMode = "activity";
 
 export const ExowattSidebarThreadFilter = Schema.Literals([
   "all",
@@ -100,29 +100,29 @@ export const ExowattSidebarThreadFilter = Schema.Literals([
   "pinned",
 ]);
 export type ExowattSidebarThreadFilter = typeof ExowattSidebarThreadFilter.Type;
-export const DEFAULT_EXOWATT_SIDEBAR_THREAD_FILTER: ExowattSidebarThreadFilter = "all";
+const DEFAULT_EXOWATT_SIDEBAR_THREAD_FILTER: ExowattSidebarThreadFilter = "all";
 
 // Sidebar filter control (next to the sort control): a single-choice activity
 // window plus three independent toggles. "all" keeps every thread, matching the
 // pre-filter sidebar.
 export const ExowattSidebarFilterWindow = Schema.Literals(["all", "24h", "48h", "7d"]);
 export type ExowattSidebarFilterWindow = typeof ExowattSidebarFilterWindow.Type;
-export const DEFAULT_EXOWATT_SIDEBAR_FILTER_WINDOW: ExowattSidebarFilterWindow = "all";
+const DEFAULT_EXOWATT_SIDEBAR_FILTER_WINDOW: ExowattSidebarFilterWindow = "all";
 
 // "default" keeps upstream's colours (no P3 accent) and is the default; older saved accents
 // still decode.
 export const ExowattAccent = Schema.Literals(["default", "sunrise", "amber", "ocean", "orchid"]);
 export type ExowattAccent = typeof ExowattAccent.Type;
-export const DEFAULT_EXOWATT_ACCENT: ExowattAccent = "default";
+const DEFAULT_EXOWATT_ACCENT: ExowattAccent = "default";
 
 export const ExowattStatusLightBlink = Schema.Literals(["off", "subtle", "standard", "strong"]);
 export type ExowattStatusLightBlink = typeof ExowattStatusLightBlink.Type;
-export const DEFAULT_EXOWATT_STATUS_LIGHT_BLINK: ExowattStatusLightBlink = "standard";
+const DEFAULT_EXOWATT_STATUS_LIGHT_BLINK: ExowattStatusLightBlink = "standard";
 
 export const ExowattSidebarDensity = Schema.Literals(["comfortable", "compact"]);
 export type ExowattSidebarDensity = typeof ExowattSidebarDensity.Type;
 // Compact is the P3 default: single-line thread rows in the default sidebar.
-export const DEFAULT_EXOWATT_SIDEBAR_DENSITY: ExowattSidebarDensity = "compact";
+const DEFAULT_EXOWATT_SIDEBAR_DENSITY: ExowattSidebarDensity = "compact";
 
 // Order of the per-project sections when the default sidebar groups by
 // project. Separate from upstream's `sidebarProjectSortOrder` (which the
@@ -134,7 +134,7 @@ export const ExowattSidebarProjectSort = Schema.Literals([
   "manual",
 ]);
 export type ExowattSidebarProjectSort = typeof ExowattSidebarProjectSort.Type;
-export const DEFAULT_EXOWATT_SIDEBAR_PROJECT_SORT: ExowattSidebarProjectSort = "activity";
+const DEFAULT_EXOWATT_SIDEBAR_PROJECT_SORT: ExowattSidebarProjectSort = "activity";
 
 export const SidebarProjectGroupingMode = Schema.Literals([
   "repository",
@@ -764,7 +764,7 @@ export const ClientSettingsFields = Schema.Struct({
 // either is carried over once, on read, unless the surviving key is set.
 const LEGACY_EXOWATT_SIDEBAR_SORT_KEY = "exowattSidebarThreadSortMode";
 const LEGACY_EXOWATT_SIDEBAR_GROUP_KEY = "exowattSidebarThreadGroupByProject";
-export function migrateLegacyClientSettingsInput(input: unknown): unknown {
+function migrateLegacyClientSettingsInput(input: unknown): unknown {
   if (typeof input !== "object" || input === null) {
     return input;
   }
@@ -931,7 +931,7 @@ export const ExowattClientSettingsPush = Schema.Struct({
   setAt: Schema.String.check(Schema.isMaxLength(64)),
 });
 export type ExowattClientSettingsPush = typeof ExowattClientSettingsPush.Type;
-export const EMPTY_EXOWATT_CLIENT_SETTINGS_PUSH: ExowattClientSettingsPush = {
+const EMPTY_EXOWATT_CLIENT_SETTINGS_PUSH: ExowattClientSettingsPush = {
   patch: {},
   setAt: "",
 };
@@ -946,7 +946,7 @@ export const ExowattThreadFocusRequest = Schema.Struct({
   requestedAt: Schema.String.check(Schema.isMaxLength(64)),
 });
 export type ExowattThreadFocusRequest = typeof ExowattThreadFocusRequest.Type;
-export const EMPTY_EXOWATT_THREAD_FOCUS_REQUEST: ExowattThreadFocusRequest = {
+const EMPTY_EXOWATT_THREAD_FOCUS_REQUEST: ExowattThreadFocusRequest = {
   threadId: "",
   requestedAt: "",
 };

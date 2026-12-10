@@ -21,9 +21,4 @@ export {
 } from "./server/status.ts";
 export { makePiTextGeneration } from "./server/textGeneration.ts";
 export { EMPTY_PI_MODEL_CAPABILITIES } from "./server/modelCapabilities.ts";
-export { piRecordField, piRecordNumber, piRecordString, type PiRpcRecord } from "./server/rpc.ts";
-export {
-  PHI_HELPER_MCP_CONFIG_PATH,
-  PHI_MCP_BROWSER_AUTH_ENV,
-  PHI_MCP_CONFIG_ENV,
-} from "./server/mcpInjection.ts";
+export { piRecordField, piRecordString, type PiRpcRecord } from "./server/rpc.ts";

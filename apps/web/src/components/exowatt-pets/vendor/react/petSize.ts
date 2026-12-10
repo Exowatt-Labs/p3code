@@ -10,8 +10,8 @@ const petSizesBySliderStep = [
   0.25, 0.3125, 0.375, 0.4375, 0.5, 0.5625, 0.625, 0.6875, 0.75, 0.8125, 0.875, 0.9375, 1,
 ] as const;
 
-export const minimumPetSizeStep = 0;
-export const maximumPetSizeStep = petSizesBySliderStep.length - 1;
+const minimumPetSizeStep = 0;
+const maximumPetSizeStep = petSizesBySliderStep.length - 1;
 export const defaultPetSize: PetSize = 0.625;
 
 const sourceWidth = 192;
@@ -48,7 +48,7 @@ export function petSizeToDisplayPercentage(size: PetSize): number {
   return 20 + petSizeToSliderStep(size) * 5;
 }
 
-export function normalizePetSize(size: number): PetSize {
+function normalizePetSize(size: number): PetSize {
   return Number.isFinite(size) ? petSizeFromSliderStep(petSizeToSliderStep(size)) : defaultPetSize;
 }
 

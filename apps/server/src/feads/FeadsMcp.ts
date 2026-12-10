@@ -11,9 +11,9 @@ import { redactFeadsSecrets } from "./FeadsConfig.ts";
 import * as FeadsHttp from "./FeadsHttp.ts";
 
 /** Where the dashboard proxies feads' MCP server. */
-export const FEADS_MCP_PATH = "/mcp";
+const FEADS_MCP_PATH = "/mcp";
 /** The revision P3 speaks; feads answers `2025-06-18`. */
-export const FEADS_MCP_PROTOCOL_VERSION = "2025-06-18";
+const FEADS_MCP_PROTOCOL_VERSION = "2025-06-18";
 /** Both types, or the door answers 406. */
 const MCP_ACCEPT = "application/json, text/event-stream";
 

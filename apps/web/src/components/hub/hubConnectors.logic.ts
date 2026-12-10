@@ -185,7 +185,7 @@ export interface HubConnectorsModel {
 const EMPTY_STATUSES: ReadonlyMap<string, HubMcpRuntimeStatus> = new Map();
 
 /** Folded the way Claude Code writes tool names, matching `exowattMcpAuth`. */
-export function hubConnectorKey(name: string): string {
+function hubConnectorKey(name: string): string {
   return name.replace(/[^A-Za-z0-9_-]/gu, "_").toLowerCase();
 }
 
@@ -196,7 +196,7 @@ const ATTENTION_STATUSES: ReadonlySet<HubConnectorStatus> = new Set([
 ]);
 
 /** Attention first (in-thread failures ahead of the rest), then healthy, then catalog. */
-export function hubConnectorRank(row: HubConnectorRow): number {
+function hubConnectorRank(row: HubConnectorRow): number {
   if (row.status === "needs-auth") return row.failedInThread ? 0 : 1;
   if (row.status === "config-error") return 2;
   if (row.status === "failed") return 3;

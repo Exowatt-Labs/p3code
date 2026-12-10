@@ -89,7 +89,7 @@ function subagentTitle(subagent: Pick<OrchestrationV2Subagent, "title" | "prompt
   return formatSubagentDisplayTitle(raw);
 }
 
-export function isHubChildAgentThread(
+function isHubChildAgentThread(
   thread: Pick<HubChildThread, "lineage">,
   parentThreadId: ThreadId,
 ): boolean {

@@ -46,7 +46,7 @@ const UNREACHABLE =
   /aborted due to timeout|timed out|fetch failed|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN/i;
 
 /** Only the desktop app on a Mac runs the server that macOS's Local Network prompt can block. */
-export const LOCAL_NETWORK_HINT = isElectron && isMacPlatform(navigator.platform);
+const LOCAL_NETWORK_HINT = isElectron && isMacPlatform(navigator.platform);
 const LOCAL_NETWORK_SETTINGS_URL =
   "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork";
 const SLOW_START_MS = 8_000;
@@ -195,7 +195,7 @@ type OrgSignInView = NonNullable<ReturnType<typeof useOrgSignIn>>;
 
 const PENDING_TITLE = "Your access is waiting for approval";
 
-export const localNetworkAdvice =
+const localNetworkAdvice =
   "If macOS asks whether P3 Code can find devices on your local network, choose Allow, or turn P3 Code on in Local Network settings.";
 
 function LocalNetworkSettingsButton() {

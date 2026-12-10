@@ -27,7 +27,7 @@ export function resolveConnectorUrl(
   return origin ? `${origin}${EXOWATT_P3_MCP_PATH}` : null;
 }
 
-export function connectorNeedsToken(entry: ExowattConnectorCatalogEntry): boolean {
+function connectorNeedsToken(entry: ExowattConnectorCatalogEntry): boolean {
   return entry.auth.kind !== "none";
 }
 
@@ -46,9 +46,9 @@ export type ExowattConnectorHarnessState =
   /** `reason` is a bare phrase; `connectorUnavailableSummary` supplies the subject. */
   | { readonly kind: "unavailable"; readonly reason: string };
 
-export const CONNECTOR_NO_HEADER_REASON =
+const CONNECTOR_NO_HEADER_REASON =
   "nowhere to keep the token for an HTTP server, so add it there by hand";
-export const CONNECTOR_NO_ORIGIN_REASON = "P3 does not know this server's own address yet";
+const CONNECTOR_NO_ORIGIN_REASON = "P3 does not know this server's own address yet";
 
 export interface ExowattConnectorHarnessAction {
   readonly harness: ExowattHarnessId;

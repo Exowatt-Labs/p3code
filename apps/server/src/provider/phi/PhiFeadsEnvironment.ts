@@ -9,12 +9,12 @@ export const FEADS_AGENT_TOKEN_ENV = "FEADS_AGENT_TOKEN";
 /** Older name Phi still accepts; only ever read, never written. */
 export const LEGACY_FEADS_TOKEN_ENV = "FEADS_TOKEN";
 /** Base URL Phi PUTs presence rows to; it defaults to the hosted feads. */
-export const FEADS_URL_ENV = "FEADS_URL";
+const FEADS_URL_ENV = "FEADS_URL";
 /** Phi's kill switch for every feads extension behaviour. */
-export const PI_NO_FEADS_ENV = "PI_NO_FEADS";
+const PI_NO_FEADS_ENV = "PI_NO_FEADS";
 /** Lets feads tell a P3-launched runtime apart from a bare `phi` in a terminal. */
-export const PHI_CLIENT_ENV = "PHI_CLIENT";
-export const PHI_CLIENT_P3 = "p3";
+const PHI_CLIENT_ENV = "PHI_CLIENT";
+const PHI_CLIENT_P3 = "p3";
 
 /** The token/URL P3's own feads integration resolved (token included). */
 export interface P3FeadsCredential {

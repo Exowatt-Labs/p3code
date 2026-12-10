@@ -78,7 +78,7 @@ function openSidebarUpdateReleaseNotesPopoverOnForwardTab(
   flushSync(() => handle.open(triggerId));
 }
 
-export function resolveSidebarUpdatePresentation({
+function resolveSidebarUpdatePresentation({
   action,
   showsEverything,
   run,
@@ -237,7 +237,7 @@ export async function downloadLocalUpdate(
   }
 }
 
-export async function installLocalUpdate(
+async function installLocalUpdate(
   bridge: DesktopBridge,
   reportError: ReportLocalUpdateError = toastUpdateError,
   expectedVersion?: string,
