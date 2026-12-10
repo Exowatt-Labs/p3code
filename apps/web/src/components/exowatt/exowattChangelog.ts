@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      "P3 Code for iPhone: an Exowatt-signed TestFlight build of the mobile app, paired straight to your P3 machines.",
+    ],
   },
   {
     version: "0.1.10-exowatt.2252",
