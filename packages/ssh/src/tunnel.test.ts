@@ -418,9 +418,19 @@ describe("ssh tunnel scripts", () => {
       NodeChildProcess.execFileSync("tar", ["-czf", NodePath.join(release, archive), "t3"], {
         cwd: build,
       });
-      NodeChildProcess.execFileSync("sh", ["-c", `sha256sum ${archive} > SHA256SUMS`], {
-        cwd: release,
-      });
+      // The runner checks with sha256sum and falls back to shasum, which older macOS ships alone.
+      const checksumTool = ["sha256sum", "shasum"].find(
+        (tool) => NodeChildProcess.spawnSync("sh", ["-c", `command -v ${tool}`]).status === 0,
+      );
+      assert.ok(checksumTool, "needs sha256sum or shasum");
+      NodeFS.writeFileSync(
+        NodePath.join(release, "SHA256SUMS"),
+        NodeChildProcess.execFileSync(
+          checksumTool,
+          checksumTool === "shasum" ? ["-a", "256", archive] : [archive],
+          { cwd: release, encoding: "utf8" },
+        ),
+      );
       for (const tool of [
         "sh",
         "mkdir",
@@ -430,7 +440,7 @@ describe("ssh tunnel scripts", () => {
         "rm",
         "grep",
         "cut",
-        "sha256sum",
+        checksumTool,
         "tar",
         "gzip",
         "mv",
