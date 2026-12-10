@@ -29,6 +29,7 @@ import { orgCredentialOverlay } from "./OrgSignInEnvironment.ts";
 import {
   decodeBootstrap,
   decodeDefaultEfforts,
+  decodeFeaturedModels,
   ensureGatewayProvider,
   ensureModelPickerReasoning,
   keychainKeyRef,
@@ -729,6 +730,34 @@ describe("OrgSignInController", () => {
       fingerprint: "sha256:abc",
       modelPicker: null,
     });
+    // Featured models keep only allowed ones, in the organization's order.
+    expect(
+      orgPolicyFromBootstrap(
+        decodeBootstrap({
+          ...old,
+          policy: {
+            phi_models: {
+              allowed: ["exowatt/opus", "exowatt-1m/fable", "exowatt/gemini"],
+              featured: ["exowatt/gemini", "acme/other", "exowatt-1m/fable", "exowatt/gemini"],
+            },
+          },
+        }).policy,
+      )?.phiFeatured,
+    ).toEqual(["exowatt/gemini", "exowatt-1m/fable"]);
+    const malformedFeatured = decodeBootstrap({
+      ...old,
+      policy: {
+        phi_models: { allowed: ["exowatt/opus"], featured: ["exowatt/opus", null] },
+      },
+    });
+    expect(orgPolicyFromBootstrap(malformedFeatured.policy)).not.toHaveProperty("phiFeatured");
+    expect(decodeFeaturedModels(["exowatt/opus", " "])).toBeNull();
+    expect(
+      orgPolicyFromBootstrap(
+        decodeBootstrap({ ...old, policy: { phi_models: { allowed: null, featured: null } } })
+          .policy,
+      ),
+    ).not.toHaveProperty("phiFeatured");
     // Every field may be missing or null, and an empty model list restricts nothing.
     expect(
       orgPolicyFromBootstrap(
@@ -736,6 +765,18 @@ describe("OrgSignInController", () => {
           .policy,
       ),
     ).toEqual({ ...BUILT_IN_ORG_POLICY });
+  });
+
+  it("ignores malformed featured metadata without failing sign-in and logs a warning", async () => {
+    fake.policy = {
+      phi_models: { allowed: ["acme/opus"], featured: ["acme/opus", null, " "] },
+    };
+    const harness = await makeHarness();
+    const status = await signIn(harness);
+    expect(status.phase).toBe("ready");
+    expect(harness.policies.at(-1)).toMatchObject({ phiModels: ["acme/opus"] });
+    expect(harness.policies.at(-1)).not.toHaveProperty("phiFeatured");
+    expect(harness.logs).toContain("Org sign-in: ignored malformed featured Phi models");
   });
 
   it("applies the organization's policy, keeps it for offline restarts and drops it on sign-out", async () => {

@@ -161,6 +161,25 @@ it.effect("offers the default efforts of the models both policies allow", () =>
   }),
 );
 
+it.effect("features only the models both policies allow, in the organization's order", () =>
+  Effect.gen(function* () {
+    const phiFeatured = ["other/kimi", "exowatt/opus"] as const;
+    const signedIn = compose(yield* machinePolicy(), cloud({ phiFeatured }));
+    assert.deepEqual(signedIn.summary?.limits?.providers?.phiFeaturedModels, phiFeatured);
+    const onlyOpus = yield* machinePolicy({
+      schemaVersion: 1,
+      organization: "Example Corp",
+      limits: { providers: { allowedModels: { [phi]: ["exowatt/opus"] } } },
+    });
+    assert.deepEqual(
+      compose(onlyOpus, cloud({ phiFeatured })).summary?.limits?.providers?.phiFeaturedModels,
+      ["exowatt/opus"],
+    );
+    const none = compose(onlyOpus, cloud({ phiFeatured: ["other/kimi"] }));
+    assert.notProperty(none.summary?.limits?.providers, "phiFeaturedModels");
+  }),
+);
+
 it.effect("intersects with the machine policy, which keeps its own wording and pins", () =>
   Effect.gen(function* () {
     const machine = yield* machinePolicy({

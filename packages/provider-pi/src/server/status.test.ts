@@ -12,11 +12,22 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { checkPiProviderStatus, MINIMUM_PI_VERSION } from "./status.ts";
+import {
+  checkPiProviderStatus,
+  MINIMUM_PI_VERSION,
+  PI_PROVIDER_FLAVOR,
+  type PiProviderFlavor,
+} from "./status.ts";
 
 const encoder = new TextEncoder();
 const decodeRpcRequest = Schema.decodeSync(
-  Schema.fromJsonString(Schema.Struct({ id: Schema.String, type: Schema.String })),
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.String,
+      type: Schema.String,
+      scope: Schema.optional(Schema.String),
+    }),
+  ),
 );
 const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -58,8 +69,12 @@ function piProbeSpawner(version: string) {
   });
 }
 
+/** An inventory answered per request: a scope it returns `rejectsScope` for is an RPC error. */
+const rejectsScope = Symbol("rejectsScope");
+type ScopedInventory = (scope: string | undefined) => unknown;
+
 const piRpcProcess = (
-  inventory: unknown,
+  inventory: unknown | ScopedInventory,
   onModelRequest: Effect.Effect<void> = Effect.void,
   state: unknown = {},
 ) =>
@@ -80,9 +95,22 @@ const piRpcProcess = (
             yield* onModelRequest;
             if (inventory === null) continue;
           }
+          const listed =
+            request.type === "get_available_models" && typeof inventory === "function"
+              ? (inventory as ScopedInventory)(request.scope)
+              : inventory;
+          if (request.type === "get_available_models" && listed === rejectsScope) {
+            yield* Queue.offer(
+              stdout,
+              encoder.encode(
+                `${encodeJsonLine({ type: "response", id: request.id, command: request.type, success: false, error: "Invalid scope" })}\n`,
+              ),
+            );
+            continue;
+          }
           const data =
             request.type === "get_available_models"
-              ? inventory
+              ? listed
               : request.type === "get_commands"
                 ? { commands: [] }
                 : request.type === "get_state"
@@ -111,8 +139,8 @@ const exitsWithoutExtensions = Symbol("exitsWithoutExtensions");
 
 // Text generation lists models with --no-extensions, so its inventory can differ.
 const piDiscoverySpawner = (
-  inventory: unknown,
-  extensionFreeInventory: unknown = inventory,
+  inventory: unknown | ScopedInventory,
+  extensionFreeInventory: unknown | ScopedInventory = inventory,
   onExtensionFreeModelRequest: Effect.Effect<void> = Effect.void,
   options: {
     readonly version?: string;
@@ -308,7 +336,15 @@ describe("PiProvider", () => {
         },
         { models: [{ provider: "anthropic", id: "claude-sonnet-4" }] },
       );
-      const snapshot = yield* checkPiProviderStatus(settings).pipe(
+      let textGenerationModelSlugs: ReadonlySet<string> | undefined;
+      const flavor: PiProviderFlavor = {
+        ...PI_PROVIDER_FLAVOR,
+        selectModels: (models, context) => {
+          textGenerationModelSlugs = context.textGenerationModelSlugs;
+          return models;
+        },
+      };
+      const snapshot = yield* checkPiProviderStatus(settings, process.env, undefined, flavor).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
       assert.deepEqual(
@@ -319,7 +355,63 @@ describe("PiProvider", () => {
           ["demo/demo-model", false],
         ],
       );
+      assert.deepEqual([...(textGenerationModelSlugs ?? [])], ["anthropic/claude-sonnet-4"]);
       assert.equal(snapshot.supportsTextGeneration, undefined);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each([
+    {
+      label: "lists every model when the flavor asks for all of them",
+      listAll: true,
+      oldRuntime: false,
+      scopes: ["all", "all"],
+      slugs: ["default", "anthropic/claude-sonnet-4", "demo/hidden-model"],
+    },
+    {
+      label: "asks again without a scope when the runtime rejects it",
+      listAll: true,
+      oldRuntime: true,
+      scopes: ["all", "none", "all", "none"],
+      slugs: ["default", "anthropic/claude-sonnet-4"],
+    },
+    {
+      label: "sends the bare request without a policy",
+      listAll: false,
+      oldRuntime: false,
+      scopes: ["none", "none"],
+      slugs: ["default", "anthropic/claude-sonnet-4"],
+    },
+  ])("$label", (row) =>
+    Effect.gen(function* () {
+      const scopes: Array<string> = [];
+      let listAllCalls = 0;
+      const inventory: ScopedInventory = (scope) => {
+        scopes.push(scope ?? "none");
+        if (scope === undefined)
+          return { models: [{ provider: "anthropic", id: "claude-sonnet-4" }] };
+        if (row.oldRuntime) return rejectsScope;
+        return {
+          models: [
+            { provider: "anthropic", id: "claude-sonnet-4" },
+            { provider: "demo", id: "hidden-model" },
+          ],
+        };
+      };
+      const spawner = yield* piDiscoverySpawner(inventory);
+      const snapshot = yield* checkPiProviderStatus(settings, process.env, undefined, {
+        ...PI_PROVIDER_FLAVOR,
+        listAllModels: () => {
+          listAllCalls += 1;
+          return row.listAll;
+        },
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      assert.deepEqual(
+        snapshot.models.map((model) => model.slug),
+        row.slugs,
+      );
+      assert.deepEqual(scopes.toSorted(), row.scopes.toSorted());
+      assert.equal(listAllCalls, 1);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -356,7 +448,15 @@ describe("PiProvider", () => {
         null,
         Deferred.succeed(modelRequested, undefined).pipe(Effect.asVoid),
       );
-      const fiber = yield* checkPiProviderStatus(settings).pipe(
+      let textGenerationModelSlugs: ReadonlySet<string> | undefined;
+      const flavor: PiProviderFlavor = {
+        ...PI_PROVIDER_FLAVOR,
+        selectModels: (models, context) => {
+          textGenerationModelSlugs = context.textGenerationModelSlugs;
+          return models;
+        },
+      };
+      const fiber = yield* checkPiProviderStatus(settings, process.env, undefined, flavor).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.forkChild,
       );
@@ -373,6 +473,7 @@ describe("PiProvider", () => {
         ],
       );
       assert.equal(snapshot.supportsTextGeneration, undefined);
+      assert.isUndefined(textGenerationModelSlugs);
       assert.include(
         snapshot.slashCommands.map((command) => command.name),
         "compact",

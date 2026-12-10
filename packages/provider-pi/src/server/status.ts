@@ -23,6 +23,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "./mcpInjection.ts";
 import {
   makePiRpcConnection,
+  type PiRpcConnection,
   PiRpcError,
   PiRpcTimeoutError,
   piRecordField as recordField,
@@ -91,8 +92,18 @@ export interface PiProviderFlavor {
    */
   readonly selectModels?: (
     models: ReadonlyArray<ServerProviderModel>,
-    context: { readonly activeModel: string | undefined },
+    context: {
+      readonly activeModel: string | undefined;
+      /** Completed extension-free inventory; undefined when that optional probe did not finish. */
+      readonly textGenerationModelSlugs: ReadonlySet<string> | undefined;
+    },
   ) => ReadonlyArray<ServerProviderModel>;
+  /**
+   * exowatt: true when the probe should list every model the runtime can run
+   * (`scope: "all"`), not only its enabled ones, so a policy's models show whatever the
+   * person's own settings enable. Read on every probe.
+   */
+  readonly listAllModels?: () => boolean;
 }
 
 export const PI_PROVIDER_FLAVOR: PiProviderFlavor = {
@@ -123,6 +134,8 @@ interface PiDiscovery extends PiDiscoveredCommands {
   readonly unavailableActiveModel: { readonly provider: string; readonly id: string } | undefined;
   /** Pi without extensions can load no model, so text generation fails for every entry. */
   readonly textGenerationUnavailable: boolean;
+  /** Completed extension-free inventory, or undefined if the optional probe did not finish. */
+  readonly textGenerationModelSlugs: ReadonlySet<string> | undefined;
   /** exowatt: Pi's active model (its own default), as `provider/id`. */
   readonly activeModel: string | undefined;
 }
@@ -132,13 +145,16 @@ function piModelsFromSettings(
   flavor: PiProviderFlavor,
   discovered: ReadonlyArray<ServerProviderModel> = [],
   activeModel?: string,
+  textGenerationModelSlugs?: ReadonlySet<string>,
 ): ReadonlyArray<ServerProviderModel> {
   const models = providerModelsFromSettings(
     [piDefaultModel(flavor), ...discovered],
     customModels ?? [],
     EMPTY_PI_MODEL_CAPABILITIES,
   );
-  return flavor.selectModels === undefined ? models : flavor.selectModels(models, { activeModel });
+  return flavor.selectModels === undefined
+    ? models
+    : flavor.selectModels(models, { activeModel, textGenerationModelSlugs });
 }
 
 function parseDiscoveredModels(
@@ -182,6 +198,24 @@ function parseDiscoveredModels(
   }
   return Result.succeed(parsed);
 }
+
+/**
+ * exowatt: `get_available_models`, with `scope: "all"` when the flavor asks for every model. A
+ * runtime that rejects the scope (older Phi) is asked again without it.
+ */
+const requestAvailableModels = (
+  connection: PiRpcConnection,
+  listAllModels: boolean,
+  timeoutMs?: number,
+) =>
+  listAllModels
+    ? connection.request({ type: "get_available_models", scope: "all" }, timeoutMs).pipe(
+        Effect.catchIf(
+          (error) => error._tag === "PiRpcError" && error.operation === "get_available_models",
+          () => connection.request({ type: "get_available_models" }, timeoutMs),
+        ),
+      )
+    : connection.request({ type: "get_available_models" }, timeoutMs);
 
 const makePiDiscoveryConnection = Effect.fnUntraced(function* (
   piSettings: PiSettings,
@@ -227,6 +261,7 @@ const discoverPiTextGenerationModelSlugs = Effect.fn(
   launchArgs: ReadonlyArray<string>,
   cwd: string | undefined,
   flavor: PiProviderFlavor,
+  listAllModels: boolean,
 ) {
   const connection = yield* makePiDiscoveryConnection(
     piSettings,
@@ -236,7 +271,7 @@ const discoverPiTextGenerationModelSlugs = Effect.fn(
     flavor,
     true,
   );
-  const modelsData = yield* connection.request({ type: "get_available_models" });
+  const modelsData = yield* requestAvailableModels(connection, listAllModels);
   const models = yield* Effect.fromResult(parseDiscoveredModels(modelsData, undefined));
   return new Set(models.map((model) => model.slug));
 }, Effect.scoped);
@@ -248,6 +283,7 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
   cwd: string | undefined,
   flavor: PiProviderFlavor,
 ) {
+  const listAllModels = flavor.listAllModels?.() === true;
   const timeoutMs = resolveProviderProbeTimeoutMs("pi", PI_RPC_DISCOVERY_TIMEOUT_MS, environment);
   // This optional probe must finish before the normal discovery deadline so
   // it cannot discard an otherwise usable catalog and authentication state.
@@ -257,6 +293,7 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
     launchArgs,
     cwd,
     flavor,
+    listAllModels,
   ).pipe(
     // Pi exits before answering when launch args name a provider only an extension registers.
     Effect.catchIf(
@@ -279,13 +316,15 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
     flavor,
   );
   const stateData = yield* connection.request({ type: "get_state" }, timeoutMs);
-  const modelsData = yield* connection.request({ type: "get_available_models" }, timeoutMs);
+  const modelsData = yield* requestAvailableModels(connection, listAllModels, timeoutMs);
   const commandsData = yield* connection
     .request({ type: "get_commands" }, timeoutMs)
     .pipe(Effect.orElseSucceed(() => undefined));
   const discoveredModels = yield* Effect.fromResult(parseDiscoveredModels(modelsData, stateData));
   const { slashCommands, skills } = parsePiDiscoveredCommands(commandsData);
-  const textGenerationModelSlugs = yield* Fiber.join(textGenerationModelSlugsFiber);
+  const textGenerationModelSlugsResult = yield* Fiber.join(textGenerationModelSlugsFiber);
+  const textGenerationModelSlugs =
+    textGenerationModelSlugsResult instanceof Set ? textGenerationModelSlugsResult : undefined;
   // Pi lists only models of providers it holds credentials for, including extension, virtual and
   // --api-key ones. Turns need only the provider's credentials, so uncatalogued model ids still run.
   const activeModel = recordField(stateData, "model");
@@ -310,6 +349,7 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
         ? { provider: activeProvider, id: activeModelId }
         : undefined,
     textGenerationUnavailable: textGenerationModelSlugs?.size === 0,
+    textGenerationModelSlugs,
     activeModel:
       activeProvider !== undefined && activeModelId !== undefined
         ? `${activeProvider}/${activeModelId}`
@@ -657,6 +697,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     flavor,
     discovery.models,
     discovery.activeModel,
+    discovery.textGenerationModelSlugs,
   );
   const message = !discovery.authenticated
     ? flavor.noModelsMessage

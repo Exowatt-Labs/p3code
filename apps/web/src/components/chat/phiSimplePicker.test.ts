@@ -1,7 +1,11 @@
-import { type ManagedPhiModelPicker, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  type ManagedPhiModelPicker,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { phiSimpleTriggerLabel, phiTierRows } from "./phiSimplePicker";
+import { phiFeaturedFavorites, phiSimpleTriggerLabel, phiTierRows } from "./phiSimplePicker";
 
 const picker = {
   efforts: ["low", "medium", "high", "max"],
@@ -86,5 +90,39 @@ describe("simple Phi picker", () => {
       ["High", "high", "Opus"],
       [null, "high", "Sol"],
     ]);
+  });
+});
+
+describe("phiFeaturedFavorites", () => {
+  it("features the organization's models on every Phi instance, and nothing without them", () => {
+    const entries = [
+      { instanceId: ProviderInstanceId.make("phi"), driverKind: ProviderDriverKind.make("phi") },
+      { instanceId: ProviderInstanceId.make("work"), driverKind: ProviderDriverKind.make("phi") },
+      {
+        instanceId: ProviderInstanceId.make("codex"),
+        driverKind: ProviderDriverKind.make("codex"),
+      },
+    ];
+    const policy = {
+      organization: "Exowatt",
+      lockedSettings: [],
+      limits: { providers: { phiFeaturedModels: ["exowatt/gemini", "exowatt-1m/fable"] as const } },
+    };
+    expect(phiFeaturedFavorites(policy, entries)).toEqual([
+      { provider: "phi", model: "exowatt/gemini" },
+      { provider: "phi", model: "exowatt-1m/fable" },
+      { provider: "work", model: "exowatt/gemini" },
+      { provider: "work", model: "exowatt-1m/fable" },
+    ]);
+    expect(
+      phiFeaturedFavorites(policy, entries, [
+        { provider: ProviderInstanceId.make("phi"), model: "exowatt/gemini" },
+      ]),
+    ).toEqual([
+      { provider: "phi", model: "exowatt-1m/fable" },
+      { provider: "work", model: "exowatt/gemini" },
+      { provider: "work", model: "exowatt-1m/fable" },
+    ]);
+    expect(phiFeaturedFavorites(undefined, entries)).toEqual([]);
   });
 });

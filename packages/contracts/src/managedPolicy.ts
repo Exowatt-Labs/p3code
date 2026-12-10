@@ -179,6 +179,11 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
        * at until the person picks one. Present only when the organization sets one.
        */
       phiDefaultEfforts: Schema.optionalKey(Schema.Record(Schema.String, TrimmedNonEmptyString)),
+      /**
+       * exowatt: allowed Phi model slugs the organization features, in its order. Clients show
+       * them among the person's favorites without saving them. Present only when there are some.
+       */
+      phiFeaturedModels: Schema.optionalKey(Schema.NonEmptyArray(TrimmedNonEmptyString)),
     }),
   ),
   /** No `feedUrl`: it can carry a token, and only the desktop app, which reads the file, uses it. */
