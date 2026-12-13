@@ -1683,7 +1683,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         const boxMain = yield* sh(box, ["rev-parse", "main"]);
 
         const worktree = path.join(root, "box-worktree");
-        const applied = yield* handoff.apply({
+        const move = {
           repoRoot: box,
           worktreePath: worktree,
           handoffId: "h-detached",
@@ -1692,7 +1692,13 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           tip: packed.tip,
           snapshot: packed.snapshot,
           detachedBranch: "t3code/moved/h-detach/thread",
-        });
+        };
+        for (const detachedBranch of ["outside/thread", "t3code/moved/bad..id/thread"]) {
+          const error = yield* Effect.flip(handoff.apply({ ...move, detachedBranch }));
+          assert.match(error.message, /Invalid destination branch/);
+          assert.isFalse(yield* fileSystem.exists(worktree));
+        }
+        const applied = yield* handoff.apply(move);
         assert.equal(applied.branch, "t3code/moved/h-detach/thread");
         assert.equal(
           yield* sh(worktree, ["branch", "--show-current"]),
@@ -1705,6 +1711,14 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         yield* applied.undo;
         assert.isFalse(yield* fileSystem.exists(worktree));
         assert.equal(yield* sh(box, ["branch", "--list", "t3code/moved/h-detach/thread"]), "");
+
+        const detached = yield* handoff.apply({ ...move, branch: null });
+        assert.equal(detached.branch, move.detachedBranch);
+        yield* detached.undo;
+        yield* sh(box, ["branch", move.detachedBranch, packed.tip]);
+        const collision = yield* Effect.flip(handoff.apply({ ...move, branch: null }));
+        assert.match(collision.message, /already exists/);
+        assert.equal(yield* sh(box, ["rev-parse", move.detachedBranch]), packed.tip);
       }),
     ),
   );

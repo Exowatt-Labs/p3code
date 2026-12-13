@@ -1117,7 +1117,7 @@ describe("Pi T3 extension native subagent System-1 routing", () => {
       process: { env, argv: [] },
       NodeFS,
       NodeFSP,
-      NodeOs: NodeOS,
+      NodeOS,
       NodePath,
       fetch: fetchImpl,
       AbortSignal,

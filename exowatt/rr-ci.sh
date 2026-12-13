@@ -72,7 +72,9 @@ case "${job}" in
     # Also here, so removing the fork-features step alone does not switch the guard off.
     node exowatt/check-fork-features.mjs
     # Upstream removed per-package typecheck scripts. Check the affected projects directly.
-    filters typecheck_projects | xargs -r -P 2 -n 1 effect-tsgo tsc --noEmit -p
+    # Share the 7 GiB runner with two server shards without overlapping compiler heaps.
+    export RAYON_NUM_THREADS=2
+    filters typecheck_projects | xargs -r -n 1 -t effect-tsgo tsrs --noEmit -p
     ;;
   test)
     f="$(filters test_filters)"

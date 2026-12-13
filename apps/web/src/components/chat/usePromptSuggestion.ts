@@ -6,7 +6,6 @@ import { useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { offeredPromptSuggestion } from "@t3tools/client-runtime/state/thread-activity-announcement";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { promptSuggestionChips } from "./exowattPromptChips";
 
 // Dismissed suggestions, keyed by environment and run, shared by every mounted composer and kept
@@ -45,8 +44,6 @@ export function usePromptSuggestion(
 } {
   // Older servers decode the missing setting as false, so true also proves the method exists.
   const enabled = useServerConfigs().get(environmentId)?.settings.promptSuggestionsEnabled === true;
-  // exowatt: the chips cover touch-only devices, so the Tab ghost text stays on fine pointers.
-  const hasFinePointer = useMediaQuery("(any-pointer: fine)");
   const { data } = useEnvironmentQuery(
     // A local draft has no run, and so no suggestion, until its first send.
     enabled && thread?.latestRun
@@ -62,7 +59,7 @@ export function usePromptSuggestion(
     offered && !dismissed.has(dismissKey(environmentId, offered.runId)) ? offered : null;
   return {
     enabled,
-    suggestion: hasFinePointer && visible ? visible.text : null,
+    suggestion: visible?.text ?? null,
     chips: promptSuggestionChips(visible),
     dismiss: () => {
       if (offered === null) return;

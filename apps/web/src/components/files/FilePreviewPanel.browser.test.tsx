@@ -146,7 +146,10 @@ vi.mock(import("./OfficeFilePreview"), () => ({
   OfficeFilePreview: ({ src }: { src: string }) => <div data-testid="office-preview">{src}</div>,
 }));
 // The fixture URLs 404, and a failed <audio> swaps the preview for its error.
-vi.mock(import("./AudioPreview"), () => ({ AudioPreview: () => <div /> }));
+vi.mock(import("./AudioPreview"), async (original) => ({
+  ...(await original()),
+  AudioPreview: () => <div />,
+}));
 vi.mock(import("./FileBreadcrumbs"), () => ({ FileBreadcrumbs: () => <></> }));
 vi.mock(import("./FileBrowserPanel"), () => ({
   default: ({ onRefreshSelectedFile }: { onRefreshSelectedFile?: () => void }) => (

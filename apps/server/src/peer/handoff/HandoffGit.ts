@@ -1932,6 +1932,16 @@ const make = Effect.gen(function* () {
         "--path-format=absolute",
         "--git-common-dir",
       ]);
+      if (
+        input.detachedBranch !== undefined &&
+        (!input.detachedBranch.startsWith(MOVED_BRANCH_PREFIX) ||
+          !(yield* ok(repoRoot, ["check-ref-format", `refs/heads/${input.detachedBranch}`])))
+      ) {
+        return yield* new HandoffGitStepError({
+          step: "worktree",
+          detail: "Invalid destination branch for the moved thread.",
+        });
+      }
       commonDir = resolvedCommonDir;
       const hookDisables = yield* readConfiguredHookDisables(repoRoot);
       const noHooksEnv = withGitConfigs(
