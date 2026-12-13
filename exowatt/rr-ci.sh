@@ -71,9 +71,8 @@ case "${job}" in
   typecheck)
     # Also here, so removing the fork-features step alone does not switch the guard off.
     node exowatt/check-fork-features.mjs
-    f="$(filters typecheck_filters)"
-    [ -n "${f}" ] || exit 0 # no filter would typecheck the whole workspace
-    eval "vp run --concurrency-limit 2 ${f} typecheck"
+    # Upstream removed per-package typecheck scripts. Check the affected projects directly.
+    filters typecheck_projects | xargs -r -P 2 -n 1 effect-tsgo tsc --noEmit -p
     ;;
   test)
     f="$(filters test_filters)"
