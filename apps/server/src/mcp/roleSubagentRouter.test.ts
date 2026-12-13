@@ -376,6 +376,53 @@ describe("roleSubagentRouter", () => {
     );
   });
 
+  it("sends the router key only when one is set, and a rejected key falls back silently", async () => {
+    const FAKE_KEY = "fake-router-key-for-tests";
+    const authHeaders: Array<string | null> = [];
+    const judge =
+      (status: number): typeof fetch =>
+      async (_input, init) => {
+        authHeaders.push(new Headers(init?.headers).get("Authorization"));
+        return status === 200
+          ? new Response(
+              JSON.stringify({
+                model: "p3-router-s1-r1",
+                tier: "cheap",
+                effort: "high",
+                path: "single",
+                confidence: 0.9,
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            )
+          : new Response("unauthorized", { status });
+      };
+    const route = (fetchImpl: typeof fetch, apiKey: string | undefined) =>
+      resolveSystem1SubagentRoute({
+        task: "Find all callers of resolveTarget.",
+        role: "research",
+        requestedModel: undefined,
+        advertisedModels: EXOWATT_CATALOG,
+        endpointUrl: DEFAULT_SYSTEM1_ROUTER_URL,
+        apiKey,
+        fetchImpl,
+      });
+
+    const withKey = await route(judge(200), FAKE_KEY);
+    assert.equal(withKey?.model, "exowatt/qwen4");
+    const withoutKey = await route(judge(200), undefined);
+    assert.equal(withoutKey?.model, "exowatt/qwen4");
+    assert.isUndefined(await route(judge(401), FAKE_KEY));
+    assert.deepEqual(authHeaders, [`Bearer ${FAKE_KEY}`, null, `Bearer ${FAKE_KEY}`]);
+    assert.notInclude(JSON.stringify(withKey), FAKE_KEY);
+    assert.notInclude(JSON.stringify(toSubagentRoutingMetadata(withKey!, undefined)), FAKE_KEY);
+
+    assert.equal(
+      readRoleSubagentRouterConfig({ env: { P3_SYSTEM1_ROUTER_API_KEY: ` ${FAKE_KEY} ` } }).apiKey,
+      FAKE_KEY,
+    );
+    assert.isUndefined(readRoleSubagentRouterConfig({ env: {} }).apiKey);
+  });
+
   it("is ON by default in production and either explicit off-switch (ServerSettings OR env) wins", () => {
     const defaultProd = readRoleSubagentRouterConfig({ env: {}, settingsEnabled: true });
     assert.isTrue(defaultProd.enabled);

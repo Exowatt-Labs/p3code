@@ -59,13 +59,15 @@ export interface SubagentModelPolicy {
 }
 
 export const DEFAULT_SYSTEM1_ROUTER_URL = "https://router-s1.dev.exowatt.com";
+/** Bearer key for the router; set in the server's environment or delivered by org sign-in. */
+export const SYSTEM1_ROUTER_API_KEY_ENV = "P3_SYSTEM1_ROUTER_API_KEY";
 const DEFAULT_SYSTEM1_TIMEOUT_MS = 1_200;
 /** Minimum calibrated confidence below which the router considers itself unsure and falls back to baseline. */
 export const MIN_SYSTEM1_CONFIDENCE = 0.55;
 /** Minimum per-head confidence floor below which the router considers itself unsure and falls back. */
-export const MIN_SYSTEM1_HEAD_CONFIDENCE = 0.45;
+const MIN_SYSTEM1_HEAD_CONFIDENCE = 0.45;
 /** Approved System-1 release validated by the kill test (`KILLTEST_REPORT.md`). */
-export const APPROVED_SYSTEM1_MODEL = "p3-router-s1-r1";
+const APPROVED_SYSTEM1_MODEL = "p3-router-s1-r1";
 
 const DISALLOWED_VENDOR_PATTERN = /(?:^|[^a-z0-9])(openai|gpt-)/iu;
 
@@ -587,7 +589,7 @@ export function readRoleSubagentRouterConfig(options?: {
   return {
     enabled,
     system1Url: disableS1 ? undefined : explicitUrl || DEFAULT_SYSTEM1_ROUTER_URL,
-    apiKey: env.P3_SYSTEM1_ROUTER_API_KEY?.trim() || undefined,
+    apiKey: env[SYSTEM1_ROUTER_API_KEY_ENV]?.trim() || undefined,
     timeoutMs:
       Number.isFinite(parsedTimeout) && parsedTimeout >= 100
         ? parsedTimeout

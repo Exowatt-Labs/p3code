@@ -35,6 +35,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -70,6 +71,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { OrgSignInEnvironment } from "../orgSignIn/OrgSignInEnvironment.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -4768,6 +4770,159 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.isUndefined(commands[0]!.routing);
         assert.equal(commands[1]!.modelSelection.model, "gpt-5.4");
         assert.isUndefined(commands[1]!.routing);
+      }),
+  );
+
+  it.effect(
+    "delegateTask sends the org sign-in router key, falls back silently on 401, and never records the key",
+    () =>
+      Effect.gen(function* () {
+        const FAKE_KEY = "fake-router-key-for-tests";
+        const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const logs: Array<unknown> = [];
+        const authHeaders: Array<string | null> = [];
+        let judgeStatus = 200;
+        const provider: ServerProvider = {
+          ...providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "exowatt-1m/claude-opus-5-5",
+          }),
+          models: [
+            {
+              slug: "exowatt-1m/claude-opus-5-5",
+              name: "Claude Opus 5.5",
+              isCustom: false,
+              capabilities: null,
+            },
+            { slug: "exowatt/qwen4", name: "Qwen 4", isCustom: false, capabilities: null },
+          ],
+        };
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          origin: "app_owned",
+          childThreadId,
+          providerInstanceId: codexInstanceId,
+          model: "exowatt/qwen4",
+          status: "running",
+          result: null,
+        };
+        const makeDeps = (orgVariables: Record<string, string> | undefined) =>
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              hasReceipt: () => Effect.succeed(false),
+              getThreadRecords: (id) =>
+                Effect.succeed(id === parentThreadId ? parentProjection([task]) : childProjection),
+              dispatch: (command) =>
+                Ref.update(dispatched, (list) => [...list, command]).pipe(
+                  Effect.as({
+                    sequence: 1,
+                    storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+                  } as never),
+                ),
+            }),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.succeed([provider]),
+            }),
+            adapterRegistryLayer([codexInstanceId]),
+            Layer.mock(ProjectService.ProjectService)({}),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            ServerSettings.layerTest(),
+            orgVariables === undefined
+              ? Layer.empty
+              : Layer.succeed(OrgSignInEnvironment, { forPhi: Effect.succeed(orgVariables) }),
+          );
+        const fakeFetch: typeof fetch = async (_input, init) => {
+          authHeaders.push(new Headers(init?.headers).get("Authorization"));
+          return judgeStatus === 200
+            ? new Response(
+                JSON.stringify({
+                  model: "p3-router-s1-r1",
+                  tier: "cheap",
+                  effort: "high",
+                  path: "single",
+                  confidence: 0.9,
+                }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              )
+            : new Response("unauthorized", { status: judgeStatus });
+        };
+        const env = globalThis.process.env;
+        const delegate = (orgVariables: Record<string, string> | undefined, id: string) =>
+          Effect.gen(function* () {
+            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+            return yield* service.delegateTask(scope, {
+              task: "Search the repo for all callers of resolveTarget.",
+              role: "research",
+              mode: "async",
+              clientRequestId: id,
+            });
+          }).pipe(
+            Effect.provide(layerOrchestratorService.pipe(Layer.provide(makeDeps(orgVariables)))),
+          );
+
+        const results = yield* Effect.acquireUseRelease(
+          Effect.sync(() => {
+            const prev = {
+              flag: env.P3_ROLE_SUBAGENT_ROUTER,
+              url: env.P3_SYSTEM1_ROUTER_URL,
+              key: env.P3_SYSTEM1_ROUTER_API_KEY,
+              fetch: globalThis.fetch,
+            };
+            env.P3_ROLE_SUBAGENT_ROUTER = "1";
+            env.P3_SYSTEM1_ROUTER_URL = "https://router.test.invalid";
+            delete env.P3_SYSTEM1_ROUTER_API_KEY;
+            globalThis.fetch = fakeFetch;
+            return prev;
+          }),
+          () =>
+            Effect.gen(function* () {
+              const signedIn = { P3_SYSTEM1_ROUTER_API_KEY: FAKE_KEY };
+              const routed = yield* delegate(signedIn, "router-key-sent");
+              judgeStatus = 401;
+              const rejected = yield* delegate(signedIn, "router-key-rejected");
+              judgeStatus = 200;
+              const noKey = yield* delegate({}, "router-key-absent");
+              const noSignIn = yield* delegate(undefined, "router-no-sign-in");
+              return [routed, rejected, noKey, noSignIn];
+            }).pipe(
+              Effect.provide(Logger.layer([Logger.make(({ message }) => void logs.push(message))])),
+            ),
+          (prev) =>
+            Effect.sync(() => {
+              globalThis.fetch = prev.fetch;
+              for (const [name, value] of [
+                ["P3_ROLE_SUBAGENT_ROUTER", prev.flag],
+                ["P3_SYSTEM1_ROUTER_URL", prev.url],
+                ["P3_SYSTEM1_ROUTER_API_KEY", prev.key],
+              ] as const) {
+                if (value === undefined) delete env[name];
+                else env[name] = value;
+              }
+            }),
+        );
+
+        assert.deepEqual(authHeaders, [`Bearer ${FAKE_KEY}`, `Bearer ${FAKE_KEY}`, null, null]);
+        const commands = (yield* Ref.get(dispatched)) as ReadonlyArray<{
+          readonly modelSelection: { readonly model: string };
+          readonly routing?: { readonly source: string };
+        }>;
+        assert.deepEqual(
+          commands.map((command) => [command.modelSelection.model, command.routing?.source]),
+          [
+            ["exowatt/qwen4", "system1"],
+            // 401: the parent's model, no routing, and no error for the caller.
+            ["gpt-5.4", undefined],
+            ["exowatt/qwen4", "system1"],
+            ["exowatt/qwen4", "system1"],
+          ],
+        );
+        assert.notInclude(JSON.stringify([commands, results, logs]), FAKE_KEY);
       }),
   );
 });
