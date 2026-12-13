@@ -234,6 +234,8 @@ The second merge (`v0.1.10-nightly.20261114.4695`, 1,684 upstream commits) broug
 ### December 13 upstream sync
 
 - T3 now documents in-place renewal for paired devices, project grouping, prompt suggestions, Pi subagents and linked machines. These are shared capabilities, not proof of parity with P3's Phi hand-back, organization policy, thread tools, or direct notifications.
+- Desktop `brand()` in `apps/desktop/src/i18n/exowattBranding.ts` applies P3 wording after translation. The data-directory warning stays in English to avoid recommending an upstream install; its old key `f2fcf18e12c0e62e` was removed from all desktop catalogs.
+- The SSH ControlMaster fallback does not set up the reverse forward. Verify the runner probe on a normal connection separately from fallback connectivity.
 - Keep Roadrunner for P3 builds. Do not re-enable upstream mobile distribution workflows. The release runbook now lives in [03_release.md](../operations/03_release.md).
 - In `apps/server/src/orchestration-v2/`, verify peer refusal with `ExowattPeerGate.test.ts`, detached-worktree reattachment with `story/specs/exowatt-worktree-resume.story.ts`, and session continuity with `story/specs/exowatt-phi-live-model.story.ts`.
 - The old voice and orchestration internals pages were removed upstream. For P3's Phonon helper and eager Phi MCP tool subset, use the invariants above.
