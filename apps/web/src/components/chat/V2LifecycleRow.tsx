@@ -1,5 +1,6 @@
 import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
 import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
+import { formatModelSlugName } from "@t3tools/shared/model";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { RunningSubagentActivity } from "./RunningSubagentActivity";
@@ -545,6 +546,16 @@ function SubagentTimelineLink(props: {
             {gt`on ${{ environment: remote.label }}`}
           </span>
         ) : null}
+        {agent?.routing !== undefined &&
+        agent.routing.attribution !== "unattributed" &&
+        agent.model ? (
+          <span
+            className="shrink-0 text-2xs text-muted-foreground"
+            data-subagent-router-pick={agent.model}
+          >
+            {`Router · ${formatModelSlugName(agent.model)}`}
+          </span>
+        ) : null}
         {attention ? (
           <span className="shrink-0 text-xs text-warning">{attention}</span>
         ) : detailShown ? (
@@ -631,6 +642,7 @@ function SubagentTimelineLink(props: {
           elapsed={agent ? <AgentElapsed agent={projectedSubagentsToRuntime([agent])[0]!} /> : null}
           model={agent?.model ?? null}
           modelSelection={agent?.modelSelection}
+          routing={agent?.routing}
           status={liveStatus}
           result={agent?.result ?? props.result}
           progress={agent?.progress ?? props.progress}
@@ -644,6 +656,7 @@ function SubagentTimelineTooltip(
   props: Parameters<typeof SubagentTimelineLink>[0] & {
     model: string | null;
     modelSelection: OrchestrationV2Subagent["modelSelection"];
+    routing?: OrchestrationV2Subagent["routing"];
     elapsed: ReactNode;
   },
 ) {
@@ -673,6 +686,7 @@ function SubagentTimelineTooltip(
       providerInstanceId={props.providerInstanceId}
       origin={props.origin}
       modelSelection={props.modelSelection}
+      routing={props.routing}
       provider={providers.find((provider) => provider.instanceId === props.providerInstanceId)}
       providers={providers}
       driver={props.remote === undefined ? props.driver : undefined}

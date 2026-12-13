@@ -22,3 +22,4 @@ export {
 export { makePiTextGeneration } from "./server/textGeneration.ts";
 export { EMPTY_PI_MODEL_CAPABILITIES } from "./server/modelCapabilities.ts";
 export { piRecordField, piRecordString, type PiRpcRecord } from "./server/rpc.ts";
+export { T3_SUBAGENT_ROUTER_ENABLED_ENV } from "./server/mcpExtensionSource.ts";

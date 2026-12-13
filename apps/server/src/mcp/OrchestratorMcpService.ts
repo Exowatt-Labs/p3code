@@ -92,8 +92,10 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -161,6 +163,13 @@ import {
   validateThreadWaitTimeoutMs,
 } from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
+import {
+  parseSubagentModelPolicy,
+  readRoleSubagentRouterConfig,
+  readSubagentModelPolicyEffect,
+  resolveSystem1SubagentRoute,
+  toSubagentRoutingMetadata,
+} from "./roleSubagentRouter.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -204,6 +213,7 @@ function promptTitle(prompt: string): string {
 
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
+  readonly routing?: OrchestrationV2Subagent["routing"];
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
 }
 
@@ -1575,6 +1585,8 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const pathService = yield* Effect.serviceOption(Path.Path);
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -1948,6 +1960,9 @@ const make = Effect.gen(function* () {
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly target: OrchestratorMcpTarget | undefined;
+    readonly role?: OrchestratorMcpDelegateTaskInput["role"];
+    readonly task?: string;
+    readonly title?: string | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
     /** Receipt replays bypass current settings because they start no work. Dispatch must reuse the checked command ID. */
     readonly skipProjectEnablementFilter?: boolean;
@@ -2032,7 +2047,7 @@ const make = Effect.gen(function* () {
     const requestedModel = input.target?.model;
     const antigravityTarget =
       requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
-    const model =
+    const baselineModel =
       antigravityTarget?.model ??
       requestedModel ??
       (instanceId === inheritedSelection.instanceId
@@ -2041,6 +2056,67 @@ const make = Effect.gen(function* () {
           ? // A retry only replays its accepted command, so it resolves as before preferences.
             provider.models[0]?.slug
           : yield* instanceDefaultModel(provider));
+    const settingsEnabled = yield* serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.exowattSubagentRouterEnabled),
+      // Fail open to pre-router inheritance if reading server settings fails.
+      Effect.orElseSucceed(() => false),
+    );
+    const routerConfig = readRoleSubagentRouterConfig({ settingsEnabled });
+    const isReceiptReplay = input.skipProjectEnablementFilter === true;
+    const isPhiDriver = provider.driver === "phi" || provider.driver === "pi";
+    // Treat explicit `target.options` (e.g. effort: xhigh or options: []) as an explicit caller choice
+    // aimed at the parent model, so routing never rejects valid parent options or merges disallowed effort.
+    const hasExplicitOptions = input.target?.options !== undefined;
+    // Only consult Phi's subagent policy when the router is enabled (with the router off,
+    // delegate_task preserves exact pre-router parent-inheritance behavior with zero side effects).
+    const needsPolicy =
+      routerConfig.enabled &&
+      !isReceiptReplay &&
+      requestedModel === undefined &&
+      !hasExplicitOptions &&
+      input.task !== undefined &&
+      isPhiDriver;
+    const projectCwd = !needsPolicy
+      ? undefined
+      : (input.parent.thread.worktreePath ??
+        (yield* projects.getById(input.parent.thread.projectId).pipe(
+          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+          Effect.orElseSucceed(() => undefined),
+        )));
+    const subagentPolicy = needsPolicy
+      ? yield* Option.isSome(fileSystem) && Option.isSome(pathService)
+          ? readSubagentModelPolicyEffect(projectCwd).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem.value),
+              Effect.provideService(Path.Path, pathService.value),
+            )
+          : Effect.succeed(parseSubagentModelPolicy(undefined))
+      : undefined;
+    // exowatt: ON by default for unpinned delegated tasks unless turned off via ServerSettings
+    // (`exowattSubagentRouterEnabled: false`) or `P3_ROLE_SUBAGENT_ROUTER=0`. Explicit `target.model`,
+    // `target.options`, `subagents.models.default` pins, and `subagents.models.allow` always win;
+    // router outage/slow/unsure falls back to `baselineModel`.
+    const roleRoute =
+      routerConfig.enabled &&
+      !isReceiptReplay &&
+      requestedModel === undefined &&
+      !hasExplicitOptions &&
+      subagentPolicy?.defaultModel === undefined &&
+      input.task !== undefined
+        ? yield* Effect.promise(() =>
+            resolveSystem1SubagentRoute({
+              task: input.task!,
+              title: input.title,
+              role: input.role,
+              requestedModel,
+              advertisedModels: provider.models,
+              policy: subagentPolicy,
+              endpointUrl: routerConfig.system1Url,
+              apiKey: routerConfig.apiKey,
+              timeoutMs: routerConfig.timeoutMs,
+            }),
+          )
+        : undefined;
+    const model = roleRoute?.model ?? baselineModel;
     if (model === undefined) {
       return yield* failure(
         "model_unavailable",
@@ -2079,6 +2155,7 @@ const make = Effect.gen(function* () {
     }
 
     const inheritsOptions =
+      roleRoute === undefined &&
       instanceId === inheritedSelection.instanceId &&
       (advertised?.slug ?? model) ===
         (advertisedModel(provider, inheritedSelection.model)?.slug ?? inheritedSelection.model);
@@ -2087,7 +2164,9 @@ const make = Effect.gen(function* () {
           withLegacyUltracodeEffort(descriptors, inheritedSelection.options),
           descriptors,
         )
-      : undefined;
+      : roleRoute?.optionSelection !== undefined
+        ? [roleRoute.optionSelection]
+        : undefined;
     if (requestedOptions !== undefined || antigravityTarget !== undefined) {
       const selections = new Map(
         (requestedOptions?.length === 0 ? [] : (options ?? [])).map((selection) => [
@@ -2102,7 +2181,7 @@ const make = Effect.gen(function* () {
         selections.set(selection.id, selection);
       }
       options = [...selections.values()];
-    } else if (!inheritsOptions) {
+    } else if (!inheritsOptions && roleRoute === undefined) {
       // exowatt: a model-only override keeps the parent's effort, clamped to what the
       // target model advertises; the child would otherwise run at its default.
       const targetDescriptors = provider.models.find((candidate) => candidate.slug === model)
@@ -2113,8 +2192,11 @@ const make = Effect.gen(function* () {
       );
       if (inheritedOptions.length > 0) options = inheritedOptions;
     }
+    const routing =
+      roleRoute === undefined ? undefined : toSubagentRoutingMetadata(roleRoute, baselineModel);
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+      ...(routing === undefined ? {} : { routing }),
       supportedRuntimeModes: provider.supportedRuntimeModes,
     };
   });
@@ -3356,6 +3438,9 @@ const make = Effect.gen(function* () {
       const target = yield* resolveTargetRechecking({
         parent,
         target: input.target,
+        role: input.role,
+        task: input.task,
+        title: input.title,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -3460,6 +3545,7 @@ const make = Effect.gen(function* () {
               task: taskPrompt(input),
               ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
+              ...(target.routing === undefined ? {} : { routing: target.routing }),
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),

@@ -899,11 +899,14 @@ export function ThreadRelationshipsPanel(props: {
         ? trigger((intent) => openSideThreadRow(threadId, intent))
         : { onClick: () => openThread(threadId) };
     const RelationshipPopup = agent ? ThreadHoverCardPopup : TooltipPopup;
+    const rawProjectedSubagent =
+      agent !== undefined ? projection?.subagents.find((s) => s.id === agent.id) : undefined;
     const relationshipTooltip = agent ? (
       <LineageSubagentTooltip
         childRef={scopeThreadRef(props.environmentId, threadId)}
         title={threadTitle}
         model={agent.model}
+        routing={rawProjectedSubagent?.routing}
         providerInstanceId={agent.providerInstanceId}
         origin={agent.origin}
         modelSelection={agent.modelSelection}

@@ -73,7 +73,7 @@ export function modelLabel(
   return catalogSlug(providers, model) ?? `custom:${driver}`;
 }
 
-function catalogSlug(providers: ReadonlyArray<ServerProvider>, model: string) {
+export function catalogSlug(providers: ReadonlyArray<ServerProvider>, model: string) {
   const leaf = model.slice(model.lastIndexOf("/") + 1);
   const candidates = [
     model,
