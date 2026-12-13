@@ -1517,7 +1517,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
 
   const {
-    workingShelfEnabled,
     groupByProject,
     exowattSidebarView,
     exowattProjects,

@@ -1647,8 +1647,8 @@ function OpenCommandPaletteDialog(props: {
     kind: "action",
     value: "action:restart-all-phi-sessions",
     searchTerms: ["restart all phi sessions", "reload phi", "provider processes"],
-    title: "Restart all phi sessions",
-    description: "Stops idle Phi processes so the next message starts the latest binary.",
+    title: gt`Restart all phi sessions`,
+    description: gt`Stops idle Phi processes so the next message starts the latest binary.`,
     icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       toastProviderSessionsRestart(await restartAllPhiSessions());
@@ -2033,7 +2033,7 @@ function OpenCommandPaletteDialog(props: {
       value: `action:exowatt-push-dev-server:${environment.environmentId}`,
       searchTerms: ["push dev server", "p3", "remote", "ssh", push.host, environment.label],
       title: `${EXOWATT_PUSH_DEV_SERVER_LABEL}: ${push.host}`,
-      description: "Dev only. Installs the packed worktree server beside the release server.",
+      description: gt`Dev only. Installs the packed worktree server beside the release server.`,
       icon: <ServerIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         try {
@@ -2041,17 +2041,17 @@ function OpenCommandPaletteDialog(props: {
           toastManager.add(
             stackedThreadToast({
               type: "success",
-              title: `Dev server ${result.version} installed on ${push.host}`,
-              description: "Reconnecting with the pushed server.",
+              title: gt`Dev server ${{ version: result.version }} installed on ${{ host: push.host }}`,
+              description: gt`Reconnecting with the pushed server.`,
             }),
           );
         } catch (error) {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: "Could not push the dev server",
+              title: gt`Could not push the dev server`,
               description:
-                error instanceof Error ? error.message : "The remote host rejected the install.",
+                error instanceof Error ? error.message : gt`The remote host rejected the install.`,
             }),
           );
           return;

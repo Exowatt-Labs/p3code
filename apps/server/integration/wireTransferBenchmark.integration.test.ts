@@ -217,6 +217,17 @@ import * as WorkspaceFileSystem from "../src/workspace/WorkspaceFileSystem.ts";
 import * as WorkspaceFolders from "../src/workspace/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../src/workspace/WorkspacePaths.ts";
 import * as Ws from "../src/ws.ts";
+// exowatt: services the P3 WebSocket handlers need, mocked where a test serves the full route.
+import * as ExowattConnectorAutoConnect from "../src/exowattConnectorAutoConnect.ts";
+import * as ExowattPush from "../src/exowattPush/ExowattPush.ts";
+import * as ExowattThreadHubStore from "../src/exowattThreadHub/ExowattThreadHubStore.ts";
+import * as ExowattThreadIconStore from "../src/exowattThreadIcons/ExowattThreadIconStore.ts";
+import * as FeadsBridge from "../src/feads/FeadsBridge.ts";
+import * as FeadsService from "../src/feads/FeadsService.ts";
+import * as FluxbotsLink from "../src/fluxbots/FluxbotsLink.ts";
+import * as FluxbotsService from "../src/fluxbots/FluxbotsService.ts";
+import * as HarnessLaunchEnvironment from "../src/provider/HarnessLaunchEnvironment.ts";
+import * as OrgSignIn from "../src/orgSignIn/OrgSignIn.ts";
 import {
   diffWebSocketTransferTotals,
   measureHttpGet,
@@ -1427,6 +1438,18 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         ProviderInstallationGate.layer,
         FetchHttpClient.layer,
         FeatureFlags.layerTest(),
+        Layer.mock(ExowattConnectorAutoConnect.ExowattConnectorAutoConnect)({}),
+        Layer.mock(ExowattPush.ExowattPush)({}),
+        Layer.mock(ExowattThreadHubStore.ExowattThreadHubStore)({}),
+        Layer.mock(ExowattThreadIconStore.ExowattThreadIconStore)({}),
+        Layer.mock(FeadsBridge.FeadsBridge)({}),
+        Layer.mock(FeadsService.FeadsService)({}),
+        Layer.mock(FluxbotsLink.FluxbotsLink)({}),
+        Layer.mock(FluxbotsService.FluxbotsService)({}),
+        Layer.succeed(HarnessLaunchEnvironment.HarnessLaunchEnvironment, {
+          forChild: (overlay) => ({ ...process.env, ...overlay }),
+        }),
+        Layer.mock(OrgSignIn.OrgSignIn)({}),
       );
 
       const layerAllServices = Layer.mergeAll(

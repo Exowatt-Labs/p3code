@@ -36,6 +36,8 @@ const state = vi.hoisted(() => ({
   respondProviderAuth: vi.fn(),
   completeProviderAuth: vi.fn(),
   cancelProviderAuth: vi.fn(),
+  // exowatt: a set-up Claude checks its sign-in with one real prompt.
+  verifyProviderAuth: vi.fn(),
   openTerminal: vi.fn(),
   writeTerminal: vi.fn(),
   closeTerminal: vi.fn(),
@@ -97,6 +99,11 @@ vi.mock(import("../../state/server"), async (original) => {
       respondProviderAuth: "respondProviderAuth" as never,
       completeProviderAuth: "completeProviderAuth" as never,
       cancelProviderAuth: "cancelProviderAuth" as never,
+      // Keeps the real permission check; only running it is the test's.
+      verifyProviderAuth: new Proxy(actual.serverEnvironment.verifyProviderAuth, {
+        get: (target, key) =>
+          key === "testCommand" ? "verifyProviderAuth" : Reflect.get(target, key),
+      }),
     },
   };
 });
@@ -118,10 +125,12 @@ vi.mock(import("../ThreadTerminalDrawer"), async (original) => ({
 }));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: ((command: string) =>
-    typeof command === "string"
-      ? state[command as keyof typeof state]
-      : vi.fn().mockResolvedValue(AsyncResult.success(undefined))) as never,
+  useAtomCommand: ((command: string | { testCommand?: string }) => {
+    const name = typeof command === "string" ? command : command.testCommand;
+    return name !== undefined
+      ? state[name as keyof typeof state]
+      : vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  }) as never,
 }));
 
 import { createLocalApi } from "../../localApi";
@@ -283,6 +292,17 @@ function setup(
       return AsyncResult.success(started);
     });
   state.startProviderAuth.mockReset();
+  // Claude answers the real prompt as signed in, like its status says.
+  state.verifyProviderAuth
+    .mockReset()
+    .mockImplementation(async ({ input }: { input: { instanceId: string } }) =>
+      AsyncResult.success({
+        instanceId: input.instanceId,
+        status: "authenticated",
+        message: "Signed in to Claude.",
+        checkedAt: "2026-11-10T00:00:00.000Z",
+      }),
+    );
   state.openExternal.mockReset().mockResolvedValue(undefined);
 }
 
@@ -338,7 +358,9 @@ it("starts with three closed rows, then installs every agent at once and opens t
 
   expect(pageText()).toContain("Set up your agents. Install, sign in, paste a code.");
   const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
-  expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
+  // exowatt: Phi, the default agent (name + "Default" badge), leads the list.
+  expect(names.slice(0, 2)).toEqual(["PhiDefault", "Default"]);
+  expect(names.slice(2, 5)).toEqual(["Claude Code", "Codex", "Antigravity"]);
   // Projects wait for an agent.
   expect(pageText()).toContain("Projects · after your first agent is ready");
   expect(pageText()).not.toContain("Bring in your projects");

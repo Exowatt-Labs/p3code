@@ -393,7 +393,8 @@ export function layerWithRegistry<Error>(
         runForThread: options.worktreeSetup?.run ?? (() => Effect.succeed({ status: "no-script" })),
       }),
     ),
-    Layer.provide(ProviderTurnStartServiceTestkit.layer),
+    // exowatt: its resume check builds real Git, whose config and settings fail only as defects here.
+    Layer.provide(ProviderTurnStartServiceTestkit.layer.pipe(Layer.orDie)),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
