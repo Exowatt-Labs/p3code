@@ -37,6 +37,7 @@ import * as HarnessLaunchEnvironment from "../../provider/HarnessLaunchEnvironme
 import { phiTurnSelection, withAllowedPhiModels } from "../../provider/Drivers/PhiDriver.ts";
 import { phiAttributionEnvironment } from "../../provider/phi/PhiFeadsEnvironment.ts";
 import { makePhiAdapterV2Flavor, PhiAdapterV2Driver, PHI_PROVIDER } from "./PhiAdapterV2.ts";
+import { OrgSignInEnvironment } from "../../orgSignIn/OrgSignInEnvironment.ts";
 
 type ProviderAdapterV2Event = ProviderAdapter.ProviderAdapterV2Event;
 type ProviderAdapterV2SessionRuntime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
@@ -371,6 +372,38 @@ describe("PhiAdapterV2", () => {
             FEADS_AGENT_TOKEN: "captured-login-shell-token",
             FEADS_URL: "https://feads.test.invalid",
             LOGIN_ONLY_MCP_SETTING: "captured",
+          }),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("gives a Phi session the System-1 router key from org sign-in", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      const adapter = yield* PhiAdapterV2Driver.create({
+        instanceId: PHI_INSTANCE_ID,
+        displayName: undefined,
+        environment: [],
+        enabled: true,
+        config: PhiAdapterV2Driver.defaultConfig(),
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
+      yield* adapter.openSession({
+        threadId: THREAD_ID,
+        providerSessionId: SESSION_ID,
+        modelSelection: selection("default"),
+        runtimePolicy,
+      });
+
+      assert.equal(fake.spawnEnv()["P3_SYSTEM1_ROUTER_API_KEY"], "fake-router-key-for-tests");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          testLayer,
+          HarnessLaunchEnvironment.layerTest({}),
+          Layer.succeed(OrgSignInEnvironment, {
+            forPhi: Effect.succeed({ P3_SYSTEM1_ROUTER_API_KEY: "fake-router-key-for-tests" }),
           }),
         ),
       ),

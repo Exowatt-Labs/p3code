@@ -452,7 +452,11 @@
       "anchors": [
         {
           "file": "apps/server/src/mcp/OrchestratorMcpService.ts",
-          "contains": ["resolveSystem1SubagentRoute", "exowattSubagentRouterEnabled"]
+          "contains": [
+            "resolveSystem1SubagentRoute",
+            "exowattSubagentRouterEnabled",
+            "SYSTEM1_ROUTER_API_KEY_ENV"
+          ]
         },
         {
           "file": "packages/provider-pi/src/server/mcpExtensionSource.ts",

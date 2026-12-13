@@ -1066,6 +1066,71 @@ describe("Pi T3 extension native subagent System-1 routing", () => {
     }
   });
 
+  it("sends the router key only when one is set, falls back silently on 401, and never shows the key", async () => {
+    const FAKE_KEY = "fake-router-key-for-tests";
+    const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-s1-key-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(tmpDir, "settings.json"), JSON.stringify({}));
+      const authHeaders: Array<string | null> = [];
+      let judgeStatus = 200;
+      const fakeFetch: typeof fetch = async (input, init) => {
+        if (!String(input).endsWith("/v1/judge"))
+          throw new Error("MCP connect skipped in unit test");
+        authHeaders.push(new Headers(init?.headers).get("Authorization"));
+        return judgeStatus === 200
+          ? new Response(
+              JSON.stringify({
+                model: "p3-router-s1-r1",
+                tier: "cheap",
+                effort: "high",
+                path: "single",
+                confidence: 0.9,
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            )
+          : new Response("unauthorized", { status: judgeStatus });
+      };
+      const recorded: unknown[] = [];
+      const route = async (key: string | undefined, name: string) => {
+        const ext = await loadExtension(
+          {
+            T3_PI_RUNTIME_MODE: "full-access",
+            P3_ROLE_SUBAGENT_ROUTER: "1",
+            PI_CODING_AGENT_DIR: tmpDir,
+            P3_SYSTEM1_ROUTER_API_KEY: key,
+          },
+          fakeFetch,
+        );
+        try {
+          const base = ext.makeCtx([{ provider: "exowatt", id: "qwen4", name: "Qwen 4" }]);
+          const ctx = {
+            ...base,
+            ui: { ...base.ui, notify: (...args: unknown[]) => void recorded.push(args) },
+          };
+          const input: Record<string, unknown> = { name, task: "Find callers." };
+          await ext.handlers.get("tool_call")?.({ toolName: "subagent", input }, ctx);
+          ext.eventListeners.get("phi:subagents")?.({
+            type: "start",
+            run: { runId: name, name, task: input.task, model: "exowatt/qwen4", status: "running" },
+          });
+          recorded.push(input, ext.widgets);
+          return input.model;
+        } finally {
+          ext.cleanup();
+        }
+      };
+
+      assert.equal(await route(FAKE_KEY, "with-key"), "exowatt/qwen4:high");
+      assert.equal(await route(undefined, "without-key"), "exowatt/qwen4:high");
+      judgeStatus = 401;
+      assert.isUndefined(await route(FAKE_KEY, "rejected-key"));
+      assert.deepEqual(authHeaders, [`Bearer ${FAKE_KEY}`, null, `Bearer ${FAKE_KEY}`]);
+      assert.notInclude(JSON.stringify(recorded), FAKE_KEY);
+    } finally {
+      await NodeFSP.rm(tmpDir, { recursive: true });
+    }
+  });
+
   it("excludes openai/ and gpt- prefixed slugs and keeps mixed pinned/unpinned parallel siblings isolated", async () => {
     const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-s1-parallel-"));
     try {

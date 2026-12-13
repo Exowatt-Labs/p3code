@@ -140,8 +140,10 @@ import {
   readRoleSubagentRouterConfig,
   readSubagentModelPolicyEffect,
   resolveSystem1SubagentRoute,
+  SYSTEM1_ROUTER_API_KEY_ENV,
   toSubagentRoutingMetadata,
 } from "./roleSubagentRouter.ts";
+import { OrgSignInEnvironment } from "../orgSignIn/OrgSignInEnvironment.ts";
 import { isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -1259,6 +1261,13 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
   const pathService = yield* Effect.serviceOption(Path.Path);
+  // exowatt: org sign-in hands Phi sessions the router key; delegate_task routing uses the same one.
+  const orgSignIn = yield* Effect.serviceOption(OrgSignInEnvironment);
+  const orgRouterApiKey: Effect.Effect<string | undefined> = Option.isNone(orgSignIn)
+    ? Effect.undefined
+    : orgSignIn.value.forPhi.pipe(
+        Effect.map((variables) => variables[SYSTEM1_ROUTER_API_KEY_ENV]?.trim() || undefined),
+      );
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -1638,6 +1647,11 @@ const make = Effect.gen(function* () {
             )
           : Effect.succeed(parseSubagentModelPolicy(undefined))
       : undefined;
+    // A key in the server's own environment wins, as it does for Phi sessions.
+    const routerApiKey =
+      routerConfig.enabled && routerConfig.apiKey === undefined
+        ? yield* orgRouterApiKey
+        : routerConfig.apiKey;
     // exowatt: ON by default for unpinned delegated tasks unless turned off via ServerSettings
     // (`exowattSubagentRouterEnabled: false`) or `P3_ROLE_SUBAGENT_ROUTER=0`. Explicit `target.model`,
     // `target.options`, `subagents.models.default` pins, and `subagents.models.allow` always win;
@@ -1658,7 +1672,7 @@ const make = Effect.gen(function* () {
               advertisedModels: provider.models,
               policy: subagentPolicy,
               endpointUrl: routerConfig.system1Url,
-              apiKey: routerConfig.apiKey,
+              apiKey: routerApiKey,
               timeoutMs: routerConfig.timeoutMs,
             }),
           )

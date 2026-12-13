@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      "Automatic model picks for subagents and delegated tasks keep working once Exowatt's routing service asks for a key: P3 sends the one your organization sign-in provides. Without it, subagents simply use the model they would have used anyway.",
+    ],
   },
   {
     version: "0.1.10-exowatt.2252",
