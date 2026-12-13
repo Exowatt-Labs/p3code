@@ -173,7 +173,7 @@ bootstrap response's `policy` replaces that default:
 "policy": {
   "schema_version": 1,
   "providers": { "allowed": ["phi", "claudeAgent"] },
-  "phi_models": { "allowed": ["exowatt/opus", "exowatt/sonnet"] },
+  "phi_models": { "allowed": ["exowatt/opus", "exowatt/sonnet"], "featured": ["exowatt/opus"] },
   "default_model": "exowatt/sonnet",
   "fingerprint": "sha256:…"
 }
@@ -183,7 +183,11 @@ bootstrap response's `policy` replaces that default:
   this version does not know are ignored.
 - `phi_models.allowed`: the Phi models (`<provider>/<model>`) T3 Code lists and runs. `null`, a
   missing key or an empty list allows every model. Phi's own `default` model is listed only while
-  the model Phi defaults to is an allowed one.
+  the model Phi defaults to is an allowed one. T3 Code lists them in this order, even when the
+  person's own Phi settings enable fewer models.
+- `phi_models.featured`: allowed Phi models the organization features. They show in the model
+  picker's Favorites next to the person's own, marked **Org**, unless the person hid them.
+  Missing or `null` means none.
 - `default_model`: where a selection of a model the policy leaves out falls back, when it is
   allowed; otherwise the first allowed model. Default model and text-generation settings show
   the fallback, and a thread on such a model runs its next turn on it.

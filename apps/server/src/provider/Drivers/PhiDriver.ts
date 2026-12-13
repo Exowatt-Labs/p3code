@@ -200,33 +200,51 @@ export const phiModelLimitKey = (summary: ManagedPolicySummary | undefined) =>
   ]);
 
 /**
- * exowatt: the Phi models P3 offers under the policy, out of those Phi lists. Phi's `default`
- * stays only while Phi's own default (`activeModel`) is allowed. When none is left, the allowed
- * slugs are offered as they are, so a model can still be picked.
+ * exowatt: the Phi models P3 offers under the policy, out of those Phi lists, in the policy's
+ * order (its default first). Phi's `default` stays, first, only while Phi's own default
+ * (`activeModel`) is allowed. When none is left, the allowed slugs are offered as they are, so a
+ * model can still be picked.
  */
+const fallbackPhiModel = (
+  slug: string,
+  textGenerationModelSlugs: ReadonlySet<string> | undefined,
+): ServerProviderModel => {
+  const slash = slug.indexOf("/");
+  return {
+    slug,
+    name: slug,
+    ...(slash > 0 ? { subProvider: slug.slice(0, slash) } : {}),
+    isCustom: false,
+    capabilities: EMPTY_PI_MODEL_CAPABILITIES,
+    ...(textGenerationModelSlugs !== undefined && !textGenerationModelSlugs.has(slug)
+      ? { supportsTextGeneration: false }
+      : {}),
+  };
+};
+
 export function filterPhiModels(
   models: ReadonlyArray<ServerProviderModel>,
   summary: ManagedPolicySummary | undefined,
   activeModel: string | undefined,
+  textGenerationModelSlugs?: ReadonlySet<string>,
 ): ReadonlyArray<ServerProviderModel> {
   const allowed = allowedPhiModels(summary);
   if (allowed === undefined) return models;
-  const kept = models.filter((model) =>
-    model.slug === PHI_DEFAULT_MODEL
-      ? activeModel !== undefined && allowed.includes(activeModel)
-      : allowed.includes(model.slug),
-  );
+  const phiDefault = models.find((model) => model.slug === PHI_DEFAULT_MODEL);
+  const kept = [
+    ...(phiDefault !== undefined && activeModel !== undefined && allowed.includes(activeModel)
+      ? [phiDefault]
+      : []),
+    ...allowed.flatMap((slug) => {
+      if (slug === PHI_DEFAULT_MODEL) return [];
+      return [
+        models.find((candidate) => candidate.slug === slug) ??
+          fallbackPhiModel(slug, textGenerationModelSlugs),
+      ];
+    }),
+  ];
   if (kept.length > 0) return kept;
-  return allowed.map((slug) => {
-    const slash = slug.indexOf("/");
-    return {
-      slug,
-      name: slug,
-      ...(slash > 0 ? { subProvider: slug.slice(0, slash) } : {}),
-      isCustom: false,
-      capabilities: EMPTY_PI_MODEL_CAPABILITIES,
-    };
-  });
+  return allowed.map((slug) => fallbackPhiModel(slug, textGenerationModelSlugs));
 }
 
 /** The option Phi's effort control writes (provider-pi `thinkingCapabilities.ts`). */
@@ -298,8 +316,9 @@ export function selectPhiModels(
   models: ReadonlyArray<ServerProviderModel>,
   summary: ManagedPolicySummary | undefined,
   activeModel: string | undefined,
+  textGenerationModelSlugs?: ReadonlySet<string>,
 ): ReadonlyArray<ServerProviderModel> {
-  const offered = filterPhiModels(models, summary, activeModel);
+  const offered = filterPhiModels(models, summary, activeModel, textGenerationModelSlugs);
   const providers = summary?.limits?.providers;
   const phiLevel =
     providers?.phiModelPicker === undefined
@@ -327,7 +346,7 @@ export function selectPhiModels(
 /**
  * exowatt: `selection` with the organization's default effort for its model when it names no
  * thinking level, so the turn runs where the picker shows it (`selectPhiModels`); a level the
- * person picked wins. `models` (the offered ones, when known) clamp it as Phi would.
+ * person picked wins. Actual discovered models, when known, clamp it as Phi would.
  */
 export function phiDefaultEffortSelection(
   selection: ModelSelection,
@@ -498,14 +517,21 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
     );
     let activeModel: string | undefined;
-    // exowatt: the models the last probe offered, so a turn's default effort clamps as shown.
-    let offeredModels: ReadonlyArray<ServerProviderModel> = [];
+    // exowatt: policy-only picker rows have no discovery metadata for turn defaults to clamp with.
+    let discoveredModels: ReadonlyArray<ServerProviderModel> = [];
     const flavor: typeof PHI_PROVIDER_FLAVOR = {
       ...PHI_PROVIDER_FLAVOR,
+      // exowatt: a policy's models show even when the person's Phi settings don't enable them.
+      listAllModels: () => allowedPhiModels(serverSettings?.managedPolicy) !== undefined,
       selectModels: (models, context) => {
         activeModel = context.activeModel ?? activeModel;
-        offeredModels = selectPhiModels(models, serverSettings?.managedPolicy, activeModel);
-        return offeredModels;
+        discoveredModels = models;
+        return selectPhiModels(
+          models,
+          serverSettings?.managedPolicy,
+          activeModel,
+          context.textGenerationModelSlugs,
+        );
       },
     };
     const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
@@ -539,7 +565,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       ),
     );
     const orchestrationAdapter = withAllowedPhiModels(phiAdapter, (selection) =>
-      phiTurnSelection(selection, serverSettings?.managedPolicy, activeModel, offeredModels),
+      phiTurnSelection(selection, serverSettings?.managedPolicy, activeModel, discoveredModels),
     );
     // exowatt: prompt-suggestion calls skip AGENTS.md, skills, memory and thinking: measured
     // ~1.3k prompt tokens and ~1.5 s on Haiku, against ~12k tokens and ~13 s without.

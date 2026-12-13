@@ -71,8 +71,18 @@ const BootstrapPolicy = Schema.Struct({
   schema_version: Schema.optional(Schema.NullOr(Schema.Number)),
   /** P3 Code driver ids; `phi` is always allowed. */
   providers: AllowList,
-  /** Phi model slugs (`<gateway provider>/<model>`); empty means no restriction. */
-  phi_models: AllowList,
+  /**
+   * Phi model slugs (`<provider>/<model>`); empty means no restriction. `featured`, a subset of
+   * `allowed`, are the organization's favorites; missing or null means none.
+   */
+  phi_models: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        allowed: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+        featured: Schema.optional(Schema.Unknown),
+      }),
+    ),
+  ),
   default_model: Schema.optional(Schema.NullOr(Schema.String)),
   fingerprint: Schema.optional(Schema.NullOr(Schema.String)),
   /**
@@ -208,6 +218,23 @@ export function restrictModelPicker(
     tiers,
   };
 }
+
+const decodeFeaturedModelsWire = Schema.decodeUnknownOption(Schema.Array(Schema.String));
+
+/** Malformed optional featured metadata is ignored instead of rejecting the bootstrap. */
+export function decodeFeaturedModels(raw: unknown): ReadonlyArray<string> | null {
+  const featured = Option.getOrNull(decodeFeaturedModelsWire(raw));
+  if (featured === null) return null;
+  const slugs = featured.map((slug) => slug.trim());
+  return slugs.some((slug) => slug.length === 0) ? null : slugs;
+}
+
+/** exowatt: the featured Phi models `allowed` lists (all of them when null), in their order. */
+export const restrictFeaturedModels = (
+  featured: ReadonlyArray<string>,
+  allowed: ReadonlyArray<string> | null,
+): Array<string> =>
+  [...new Set(featured)].filter((slug) => allowed === null || allowed.includes(slug));
 
 // exowatt: the organization's default effort per model.
 

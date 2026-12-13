@@ -134,20 +134,20 @@ describe("Phi model policy", () => {
     },
   });
 
-  it("offers only allowed models, and Phi's default only while it is an allowed one", () => {
+  it("offers only allowed models in policy order, and Phi's default only while it is an allowed one", () => {
     assert.deepEqual(slugs(filterPhiModels(listed, policy, "exowatt/opus")), [
       "default",
-      "exowatt/opus",
       "exowatt/sonnet",
+      "exowatt/opus",
     ]);
     assert.deepEqual(slugs(filterPhiModels(listed, policy, "other/kimi")), [
-      "exowatt/opus",
       "exowatt/sonnet",
+      "exowatt/opus",
     ]);
     // Without discovery P3 cannot tell what Phi's default is.
     assert.deepEqual(slugs(filterPhiModels(listed, policy, undefined)), [
-      "exowatt/opus",
       "exowatt/sonnet",
+      "exowatt/opus",
     ]);
     assert.strictEqual(filterPhiModels(listed, undefined, undefined), listed);
     // A new simple picker or default effort re-probes like a new model list: sign-in changed
@@ -162,6 +162,17 @@ describe("Phi model policy", () => {
     ].map(phiModelLimitKey);
     assert.equal(new Set(keys).size, 6);
     assert.equal(phiModelLimitKey(withPicker(null)), phiModelLimitKey(withPicker(null)));
+    // Missing discovery metadata does not drop an allowed model from a partial inventory.
+    const partial = filterPhiModels([model("exowatt/opus")], policy, undefined, new Set());
+    assert.deepEqual(slugs(partial), ["exowatt/sonnet", "exowatt/opus"]);
+    assert.equal(partial[0]?.subProvider, "exowatt");
+    assert.equal(partial[0]?.name, "exowatt/sonnet");
+    assert.deepEqual(partial[0]?.capabilities, { optionDescriptors: [] });
+    assert.equal(partial[0]?.supportsTextGeneration, false);
+    assert.equal(partial[1]?.name, "exowatt/opus");
+    assert.equal(partial[1]?.capabilities, null);
+    const unknownTextGeneration = filterPhiModels([model("exowatt/opus")], policy, undefined);
+    assert.isUndefined(unknownTextGeneration[0]?.supportsTextGeneration);
     // Nothing Phi listed is allowed: the allowed models are offered as they are.
     const offered = filterPhiModels([model("default")], policy, undefined);
     assert.deepEqual(slugs(offered), ["exowatt/sonnet", "exowatt/opus"]);
@@ -191,14 +202,16 @@ describe("Phi model policy", () => {
       { ...model("exowatt/sonnet"), capabilities: levels(["low", "medium"]) },
     ];
     const defaults = (summary: ManagedPolicySummary) =>
-      selectPhiModels(found, summary, "other/kimi").map((entry) => [
-        entry.slug,
-        (entry.capabilities?.optionDescriptors ?? []).flatMap((descriptor) =>
-          descriptor.type === "select"
-            ? descriptor.options.filter((option) => option.isDefault).map((option) => option.id)
-            : [],
-        ),
-      ]);
+      selectPhiModels(found, summary, "other/kimi")
+        .toSorted((a, b) => a.slug.localeCompare(b.slug))
+        .map((entry) => [
+          entry.slug,
+          (entry.capabilities?.optionDescriptors ?? []).flatMap((descriptor) =>
+            descriptor.type === "select"
+              ? descriptor.options.filter((option) => option.isDefault).map((option) => option.id)
+              : [],
+          ),
+        ]);
     // Opus runs at Phi's level; Sonnet has no High and nothing above it, so Phi drops to Medium.
     assert.deepEqual(defaults(withPicker({ high: "high" })), [
       ["exowatt/opus", ["high"]],
@@ -278,6 +291,21 @@ describe("Phi model policy", () => {
     ]);
     assert.isUndefined(level("default"));
     assert.isUndefined(level("other/kimi"));
+    // Policy-only rows are picker placeholders, not discovery metadata for turns to clamp with.
+    const policyOnlyModels = selectPhiModels([model("default")], summary, undefined, new Set());
+    assert.equal(
+      policyOnlyModels.find((entry) => entry.slug === "exowatt/opus")?.supportsTextGeneration,
+      false,
+    );
+    assert.deepEqual(
+      phiDefaultEffortSelection(
+        { instanceId: phiInstance, model: "exowatt/opus" },
+        summary,
+        undefined,
+        [model("default")],
+      ).options,
+      [{ id: "thinkingLevel", value: "high" }],
+    );
     // Clamped as the picker shows it when the offered models are known.
     assert.deepEqual(level("exowatt/sonnet", undefined, [thinking(["low", "medium"])]), [
       { id: "thinkingLevel", value: "medium" },

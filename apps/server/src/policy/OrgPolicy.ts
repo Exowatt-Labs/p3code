@@ -22,7 +22,11 @@ import {
   sameOrgPolicy,
   storedOrgPolicy,
 } from "../orgSignIn/OrgSignInController.ts";
-import { restrictDefaultEfforts, restrictModelPicker } from "../orgSignIn/orgSignInMachine.ts";
+import {
+  restrictDefaultEfforts,
+  restrictFeaturedModels,
+  restrictModelPicker,
+} from "../orgSignIn/orgSignInMachine.ts";
 import * as ManagedPolicy from "./ManagedPolicy.ts";
 import * as ManagedProviders from "./managedProviders.ts";
 
@@ -104,6 +108,9 @@ export function composeManagedPolicy(
     org.policy.defaultEfforts ?? {},
     phiModels ?? null,
   );
+  const phiFeaturedModels = nonEmpty(
+    restrictFeaturedModels(org.policy.phiFeatured ?? [], phiModels ?? null),
+  );
 
   // The machine's limits were checked when the policy loaded and the organization's drivers are
   // known ones, so this is valid; the machine's own overlay is the safe answer if it is not.
@@ -133,6 +140,7 @@ export function composeManagedPolicy(
           orgAllowedDrivers: orgDrivers,
           ...(phiModelPicker === null ? {} : { phiModelPicker }),
           ...(Object.keys(phiDefaultEfforts).length === 0 ? {} : { phiDefaultEfforts }),
+          ...(phiFeaturedModels === undefined ? {} : { phiFeaturedModels }),
         },
       },
     },

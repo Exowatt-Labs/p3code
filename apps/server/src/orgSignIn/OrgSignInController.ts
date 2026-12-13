@@ -31,6 +31,7 @@ import {
   type Bootstrap,
   ConnectHttpError,
   decodeDefaultEfforts,
+  decodeFeaturedModels,
   decodeModelPicker,
   ensureGatewayProvider,
   ensureModelPickerReasoning,
@@ -56,6 +57,7 @@ import {
   repairGatewayKeyRef,
   resolveDefaultModel,
   restrictDefaultEfforts,
+  restrictFeaturedModels,
   restrictModelPicker,
   saveCredential,
   saveGatewayKey,
@@ -92,6 +94,8 @@ export interface OrgProviderPolicy {
   readonly modelPicker: ManagedPhiModelPicker | null;
   /** Per allowed model, the Phi thinking level it starts at; absent when none is set. */
   readonly defaultEfforts?: Readonly<Record<string, string>>;
+  /** exowatt: the allowed Phi models the organization features, in its order; absent when none. */
+  readonly phiFeatured?: ReadonlyArray<string>;
 }
 
 // exowatt: what applies while sign-in is on and P3 Cloud has sent no policy (signed out, not yet
@@ -136,6 +140,10 @@ export function orgPolicyFromBootstrap(policy: Bootstrap["policy"]): OrgProvider
   const defaultEfforts = Object.fromEntries(
     Object.entries(bootstrapDefaultEfforts(policy)).map(([slug, entry]) => [slug, entry.level]),
   );
+  const phiFeatured = restrictFeaturedModels(
+    decodeFeaturedModels(policy.phi_models?.featured) ?? [],
+    phiModels,
+  );
   return {
     providers: policyEntries(["phi", ...(policy.providers?.allowed ?? [])]),
     phiModels,
@@ -144,6 +152,7 @@ export function orgPolicyFromBootstrap(policy: Bootstrap["policy"]): OrgProvider
     // Only models the policy allows.
     modelPicker: picker === null ? null : restrictModelPicker(picker, phiModels),
     ...(Object.keys(defaultEfforts).length === 0 ? {} : { defaultEfforts }),
+    ...(phiFeatured.length === 0 ? {} : { phiFeatured }),
   };
 }
 
@@ -165,6 +174,9 @@ const normalizeOrgPolicy = (
         ...(policy.defaultEfforts === undefined || Object.keys(policy.defaultEfforts).length === 0
           ? {}
           : { defaultEfforts: policy.defaultEfforts }),
+        ...(policy.phiFeatured === undefined || policy.phiFeatured.length === 0
+          ? {}
+          : { phiFeatured: policy.phiFeatured }),
       };
 
 /** Whether two kept policies say the same; `null` is the built-in default. */
@@ -848,6 +860,10 @@ export class OrgSignInController {
           return;
         }
         throw cause;
+      }
+      const featuredModels = bootstrap.policy?.phi_models?.featured;
+      if (featuredModels != null && decodeFeaturedModels(featuredModels) === null) {
+        this.deps.log("Org sign-in: ignored malformed featured Phi models");
       }
       const problems = await this.apply(
         host,
