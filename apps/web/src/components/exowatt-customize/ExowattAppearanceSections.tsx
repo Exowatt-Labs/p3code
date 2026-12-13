@@ -375,12 +375,28 @@ function ChatSection() {
   );
 }
 
-/** Experimental P3 features, each off by default; mounted in Settings › Labs. */
+/** Experimental P3 features mounted in Settings › Labs. */
 export function ExowattExperimentalSection() {
   const threadSignals = usePrimarySettings((settings) => settings.exowattThreadSignals);
+  const subagentRouterEnabled = usePrimarySettings(
+    (settings) => settings.exowattSubagentRouterEnabled,
+  );
   const updateSettings = useUpdatePrimarySettings();
   return (
     <SettingsSection id="exowatt-experimental" title="Experimental">
+      <SettingsRow
+        {...searchableSetting("exowatt-subagent-router")}
+        description="Pick unpinned subagent models via our internal System-1 router (sends task text; new Phi sessions). Never changes your thread model or pins."
+        control={
+          <Switch
+            aria-label="Automatic subagent model routing"
+            checked={subagentRouterEnabled}
+            onCheckedChange={(checked) =>
+              updateSettings({ exowattSubagentRouterEnabled: Boolean(checked) })
+            }
+          />
+        }
+      />
       <SettingsRow
         {...searchableSetting("exowatt-thread-signals")}
         description="Give agents on this server the t3_signal_emit, t3_thread_signals and t3_signal_ack tools, so threads report green, yellow and red signals an orchestrator thread can read."

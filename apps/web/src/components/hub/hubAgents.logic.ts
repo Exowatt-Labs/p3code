@@ -25,6 +25,7 @@ export interface HubAgent {
   readonly status: HubAgentStatus;
   readonly live: boolean;
   readonly model: string | null;
+  readonly routing?: OrchestrationV2Subagent["routing"];
   readonly providerInstanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind | null;
   readonly childThreadId: ThreadId | null;
@@ -57,6 +58,12 @@ const iso = (value: DateTime.Utc | null): string | null =>
   value === null ? null : DateTime.formatIso(value);
 
 /** A child thread's own latest run, in subagent status terms. */
+export function shouldDisplaySubagentRouterBadge(
+  routing: OrchestrationV2Subagent["routing"] | undefined,
+): boolean {
+  return routing !== undefined && routing.attribution !== "unattributed";
+}
+
 export function hubAgentStatusFromRun(status: string | null | undefined): HubAgentStatus {
   switch (status) {
     case "preparing":
@@ -123,6 +130,7 @@ export function deriveHubAgents(input: {
       status: subagent.status,
       live: isOrchestrationV2WorkActive(subagent.status),
       model: subagent.model ?? child?.modelSelection.model ?? null,
+      ...(subagent.routing === undefined ? {} : { routing: subagent.routing }),
       providerInstanceId: subagent.providerInstanceId,
       driver: subagent.driver,
       childThreadId: subagent.childThreadId,

@@ -7486,12 +7486,60 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const projection = yield* projectionStore.getThreadProjection(threadId);
       assert.deepEqual(projection.runs[0]?.delegatedCompletion, run.delegatedCompletion);
       assert.deepEqual(projection.subagents[0]?.completionDelivery, task.completionDelivery);
+      assert.isUndefined(projection.subagents[0]?.routing);
       assert.deepEqual(
         (yield* projectionStore.getThreadRecords(threadId, ["subagents"], {
           omitSettledSubagents: true,
         })).subagents,
         [],
       );
+
+      // Also verify routing-only preservation without injecting null completionDelivery!
+      const routedTaskId = NodeId.make("node:projection-routed-task");
+      const routedTask = {
+        ...staleTask,
+        id: routedTaskId,
+        model: "exowatt/qwen4",
+        routing: {
+          source: "system1" as const,
+          tier: "cheap" as const,
+          path: "single" as const,
+          latencyMs: 174,
+          confidence: 0.91,
+        },
+      };
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-routed-task:start"),
+        type: "subagent.updated",
+        threadId,
+        runId,
+        nodeId: routedTaskId,
+        driver,
+        providerInstanceId,
+        occurredAt: now,
+        payload: routedTask,
+      });
+      const { routing: _routing, ...completedWithoutRouting } = routedTask;
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-routed-task:done"),
+        type: "subagent.updated",
+        threadId,
+        runId,
+        nodeId: routedTaskId,
+        driver,
+        providerInstanceId,
+        occurredAt: later,
+        payload: {
+          ...completedWithoutRouting,
+          status: "completed" as const,
+          completedAt: later,
+          updatedAt: later,
+        },
+      });
+      const afterRouted = yield* projectionStore.getThreadProjection(threadId);
+      const savedRouted = afterRouted.subagents.find((s) => s.id === routedTaskId);
+      assert.deepEqual(savedRouted?.routing, routedTask.routing);
+      assert.isUndefined(savedRouted?.completionDelivery);
     }),
   );
 

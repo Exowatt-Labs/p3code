@@ -853,10 +853,14 @@ function preserveCompletionDelivery(
   current: OrchestrationV2Subagent | undefined,
   next: OrchestrationV2Subagent,
 ): OrchestrationV2Subagent {
-  if (next.completionDelivery !== undefined || current?.completionDelivery === undefined) {
-    return next;
+  const withDelivery =
+    next.completionDelivery !== undefined || current?.completionDelivery === undefined
+      ? next
+      : { ...next, completionDelivery: current.completionDelivery };
+  if (withDelivery.routing !== undefined || current?.routing === undefined) {
+    return withDelivery;
   }
-  return { ...next, completionDelivery: current.completionDelivery };
+  return { ...withDelivery, routing: current.routing };
 }
 
 export function emptyProjection(
@@ -2601,11 +2605,33 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   WHEN json_type(excluded.payload_json, '$.completionDelivery') IS NULL
                     AND json_type(orchestration_v2_projection_subagents.payload_json, '$.completionDelivery') IS NOT NULL
                   THEN json_set(
-                    excluded.payload_json,
+                    CASE
+                      WHEN json_type(excluded.payload_json, '$.routing') IS NULL
+                        AND json_type(orchestration_v2_projection_subagents.payload_json, '$.routing') IS NOT NULL
+                      THEN json_set(
+                        excluded.payload_json,
+                        '$.routing',
+                        json_extract(
+                          orchestration_v2_projection_subagents.payload_json,
+                          '$.routing'
+                        )
+                      )
+                      ELSE excluded.payload_json
+                    END,
                     '$.completionDelivery',
                     json_extract(
                       orchestration_v2_projection_subagents.payload_json,
                       '$.completionDelivery'
+                    )
+                  )
+                  WHEN json_type(excluded.payload_json, '$.routing') IS NULL
+                    AND json_type(orchestration_v2_projection_subagents.payload_json, '$.routing') IS NOT NULL
+                  THEN json_set(
+                    excluded.payload_json,
+                    '$.routing',
+                    json_extract(
+                      orchestration_v2_projection_subagents.payload_json,
+                      '$.routing'
                     )
                   )
                   ELSE excluded.payload_json
