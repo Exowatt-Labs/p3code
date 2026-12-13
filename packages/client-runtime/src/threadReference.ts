@@ -5,6 +5,8 @@ import type {
 } from "@t3tools/contracts";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export interface ThreadReferenceCopyTarget {
   readonly kind: "pull-request" | "thread";
@@ -28,6 +30,7 @@ export function threadChipCopyTarget(
   threadRef: ScopedThreadRef,
   title: string,
   _hostedAppUrl?: string,
+  resolve: M = mFallback,
 ): ThreadReferenceCopyTarget {
   const record = threadContextRecord(threadRef, title);
   return {
@@ -36,8 +39,8 @@ export function threadChipCopyTarget(
     description: record.title,
     fragment: { version: 1, source: { environmentId: threadRef.environmentId }, records: [record] },
     clipboardTarget: "thread",
-    successTitle: "Thread copied",
-    failureTitle: "Failed to copy thread",
+    successTitle: resolve(msg("Thread copied")),
+    failureTitle: resolve(msg("Failed to copy thread")),
   };
 }
 
@@ -45,13 +48,16 @@ export function threadChipCopyTarget(
  * exowatt: Copy thread link always copies the thread, never a PR URL (P3 ledger). The
  * pull-request fields stay so upstream's call sites compile; they are ignored.
  */
-export function resolveThreadReferenceCopyTarget(input: {
-  readonly threadRef: ScopedThreadRef;
-  readonly title: string;
-  readonly openPanelPullRequestUrl?: string | null | undefined;
-  readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
-  readonly linkedPullRequestUrl?: string | null;
-  readonly hostedAppUrl?: string;
-}): ThreadReferenceCopyTarget {
-  return threadChipCopyTarget(input.threadRef, input.title, input.hostedAppUrl);
+export function resolveThreadReferenceCopyTarget(
+  input: {
+    readonly threadRef: ScopedThreadRef;
+    readonly title: string;
+    readonly openPanelPullRequestUrl?: string | null | undefined;
+    readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
+    readonly linkedPullRequestUrl?: string | null;
+    readonly hostedAppUrl?: string;
+  },
+  resolve: M = mFallback,
+): ThreadReferenceCopyTarget {
+  return threadChipCopyTarget(input.threadRef, input.title, input.hostedAppUrl, resolve);
 }

@@ -3,10 +3,19 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "~/lib/utils";
 
 import { renderClosingPositioner } from "./closing-positioner";
+import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
+import { usePortalContainer } from "./portal-container";
 
 const PopoverCreateHandle = PopoverPrimitive.createHandle;
 
-const Popover = PopoverPrimitive.Root;
+function Popover<Payload = unknown>(props: PopoverPrimitive.Root.Props<Payload>) {
+  const actionsRef = usePopupActionsRef(props.actionsRef);
+  return (
+    <PopupActionsProvider value={actionsRef}>
+      <PopoverPrimitive.Root {...props} actionsRef={actionsRef} />
+    </PopupActionsProvider>
+  );
+}
 
 function PopoverTrigger({ className, children, ...props }: PopoverPrimitive.Trigger.Props) {
   return (
@@ -63,7 +72,9 @@ function PopoverPopup({
   // guards.
   const Viewport = keepMounted ? "div" : PopoverPrimitive.Viewport;
   return (
-    <PopoverPrimitive.Portal keepMounted={keepMounted}>
+    <PopoverPrimitive.Portal container={usePortalContainer()} keepMounted={keepMounted}>
+      {/* A kept-mounted portal stays mounted while closed, so it cannot tell when it is open. */}
+      {keepMounted ? null : <OpenPopupRegistration />}
       {touchBackdrop ? (
         // On touch, the backdrop consumes outside taps so closing cannot also activate the control beneath.
         <PopoverPrimitive.Backdrop
@@ -78,11 +89,13 @@ function PopoverPopup({
         collisionAvoidance={collisionAvoidance}
         collisionPadding={variant === "panel" ? 0 : undefined}
         className={cn(
-          "h-(--positioner-height) max-h-(--available-height) w-(--positioner-width) max-w-(--available-width)",
+          "h-(--positioner-height) max-h-(--available-height) w-(--positioner-width) max-w-(--available-width) data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0",
           // Kept-mounted positioners first paint at the window origin, so a transform transition slides them in from there.
           !keepMounted && "transition-transform data-instant:transition-none",
+          // A panel opened as a popover joins the popover tier (50), so a resized preview
+          // mini-player (47–49) never paints over it.
           variant === "panel"
-            ? "z-(--z-sheet) w-[min(calc(var(--thread-details-panel-width)+--spacing(4)),calc(var(--anchor-width)---spacing(2)))] transition-[top] duration-150 ease-out data-instant:transition-[top] motion-reduce:transition-none motion-reduce:data-instant:transition-none"
+            ? "z-50 w-[min(calc(var(--thread-details-panel-width)+--spacing(4)),calc(var(--anchor-width)---spacing(2)))] transition-[top] duration-150 ease-out data-instant:transition-[top] motion-reduce:transition-none motion-reduce:data-instant:transition-none"
             : "z-[130]",
         )}
         data-slot="popover-positioner"
@@ -94,9 +107,11 @@ function PopoverPopup({
           className={cn(
             "popup-motion relative flex h-(--popup-height,auto) w-(--popup-width,auto) rounded-lg text-popover-foreground outline-none has-data-[slot=calendar]:rounded-xl",
             variant !== "panel" && "dropdown-glass lit-edge",
+            // Without it, Chromium re-snaps text after the scale-in at fractional zoom, so hovered rows jump a pixel.
+            "will-change-[scale]",
             // Electron drag hit-testing ignores z-index; popups over a drag region would swallow hover.
             "[-webkit-app-region:no-drag]",
-            tooltipStyle && "w-fit text-balance rounded-md text-xs shadow-md/5",
+            tooltipStyle && "w-fit rounded-md text-xs shadow-md/5",
             !tooltipStyle &&
               variant !== "panel" &&
               "shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]",

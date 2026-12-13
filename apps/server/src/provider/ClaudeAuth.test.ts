@@ -1,173 +1,212 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProviderInstanceId } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
-import * as Deferred from "effect/Deferred";
+import { type ProviderAuthState, ProviderInstanceId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Sink from "effect/Sink";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { makeClaudeAuth, parseClaudeLoginUrl } from "./ClaudeAuth.ts";
+import { claudeSignInUrl, makeClaudeAuth } from "./ClaudeAuth.ts";
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-const instanceId = ProviderInstanceId.make("claudeAgent");
-const MANUAL_URL =
-  "https://claude.com/cai/oauth/authorize?code=true&client_id=synthetic&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=synthetic";
-// What `claude auth login` 2.1 prints with its browser launch switched off.
-const LOGIN_OUTPUT = `Opening browser to sign in…\nIf the browser didn't open, visit: ${MANUAL_URL}\nPaste code here if prompted > `;
+const testLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
+const owner = "session-1";
+const PRINTED_URL = "https://claude.ai/oauth/authorize?abc123";
+const OPENED_URL =
+  "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A40123%2Fcallback&state=s";
 
-describe("parseClaudeLoginUrl", () => {
-  it("reads the paste-a-code link", () => {
-    assert.equal(parseClaudeLoginUrl(LOGIN_OUTPUT), new URL(MANUAL_URL).href);
-  });
+// Mirrors `claude auth` 2.1.337 over pipes: a link, a prompt, then the code on stdin.
+// In "browser" mode it opens $BROWSER and waits for the localhost callback, a FIFO here.
+const fakeClaude = (dir: string) => `#!/bin/sh
+dir='${dir}'
+case "$1 $2" in
+"auth login")
+  echo "$3" > "$dir/method"
+  echo $$ > "$dir/pid"
+  echo "Opening browser to sign in…"
+  if [ -n "$BROWSER" ] && [ "$BROWSER" != true ]; then "$BROWSER" '${OPENED_URL}'; fi
+  echo "If the browser didn't open, visit:"
+  echo '${PRINTED_URL}'
+  printf 'Paste code here if prompted > '
+  if [ -e "$dir/callback" ]; then
+    read -r done < "$dir/callback"
+  else
+    IFS= read -r code || { echo "Input ended before a code was pasted."; exit 1; }
+    printf '%s' "$code" > "$dir/received"
+    [ "$code" = good-code ] || exit 1
+  fi
+  touch "$dir/signed-in"
+  echo "Login successful."
+  ;;
+"auth status")
+  if [ -e "$dir/signed-in" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0; fi
+  echo '{"loggedIn":false,"authMethod":"none"}'; exit 1
+  ;;
+"auth logout") rm -f "$dir/signed-in" ;;
+esac
+`;
 
-  it("ignores styling and waits for a whole https link", () => {
-    assert.equal(
-      parseClaudeLoginUrl(`\u001b[2mvisit:\u001b[0m ${MANUAL_URL}\n`),
-      new URL(MANUAL_URL).href,
-    );
-    assert.isUndefined(parseClaudeLoginUrl("Opening browser to sign in…"));
-    assert.isUndefined(parseClaudeLoginUrl("visit: http://localhost:4100/callback"));
-  });
+const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
+  options: { readonly statusSaysSignedOut?: boolean } = {},
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-auth-" });
+  const binaryPath = `${dir}/claude`;
+  const script = fakeClaude(dir);
+  yield* fs.writeFileString(
+    binaryPath,
+    options.statusSaysSignedOut ? script.replace('touch "$dir/signed-in"', ":") : script,
+    { mode: 0o755 },
+  );
+  let changes = 0;
+  const controller = yield* makeClaudeAuth({
+    instanceId: ProviderInstanceId.make("claudeAgent"),
+    credentialKey: `claude:home:${dir}`,
+    binaryPath,
+    environment: { PATH: "/usr/bin:/bin", HOME: dir },
+    onChanged: Effect.sync(() => {
+      changes++;
+    }),
+  }).pipe(Effect.provideService(HostProcess.HomeDirectory, dir));
+  const waitFor = (predicate: (state: ProviderAuthState) => boolean) =>
+    controller
+      .subscribe(owner)
+      .pipe(Stream.filter(predicate), Stream.runHead, Effect.map(Option.getOrThrow));
+  const finished = waitFor(
+    (state) =>
+      state.phase === "succeeded" || state.phase === "failed" || state.phase === "cancelled",
+  );
+  const waiting = waitFor((state) => state.phase === "waiting");
+  return { fs, dir, controller, waiting, finished, changes: () => changes };
 });
 
-/** A `claude auth login` that prints the link, then exits with `exitCode` once it reads a code. */
-const fakeLogin = (exitCode: number) =>
-  Effect.gen(function* () {
-    const spawned: Array<{ args: ReadonlyArray<string>; env: Record<string, unknown> }> = [];
-    const written: Array<string> = [];
-    const exit = yield* Deferred.make<number>();
-    const spawner = ChildProcessSpawner.make((command) => {
-      const standard = command as unknown as {
-        readonly args: ReadonlyArray<string>;
-        readonly options: { readonly env?: Record<string, unknown> };
-      };
-      spawned.push({ args: standard.args, env: standard.options.env ?? {} });
-      return Effect.succeed(
-        ChildProcessSpawner.makeHandle({
-          pid: ChildProcessSpawner.ProcessId(1),
-          exitCode: Deferred.await(exit).pipe(Effect.map(ChildProcessSpawner.ExitCode)),
-          isRunning: Effect.succeed(true),
-          kill: () => Deferred.succeed(exit, 143).pipe(Effect.asVoid),
-          unref: Effect.succeed(Effect.void),
-          stdin: Sink.forEach((chunk: Uint8Array) =>
-            Effect.sync(() => written.push(decoder.decode(chunk))).pipe(
-              Effect.andThen(Deferred.succeed(exit, exitCode)),
-            ),
-          ),
-          stdout: Stream.make(encoder.encode(LOGIN_OUTPUT)),
-          stderr: Stream.empty,
-          all: Stream.empty,
-          getInputFd: () => Sink.drain,
-          getOutputFd: () => Stream.empty,
-        }),
+// The fixtures are /bin/sh scripts.
+describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code sign-in", () => {
+  it.live("passes the pasted code to the CLI and checks auth status", () =>
+    Effect.gen(function* () {
+      const { fs, dir, controller, waiting, finished, changes } = yield* makeHarness();
+      yield* controller.start(owner, Effect.void, "console", undefined, "client");
+      const prompt = yield* waiting;
+      assert.deepInclude(prompt.interaction, {
+        type: "browser",
+        url: PRINTED_URL,
+        acceptsCallback: true,
+      });
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: " good-code " });
+      assert.strictEqual((yield* finished).phase, "succeeded");
+      assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code");
+      assert.strictEqual((yield* fs.readFileString(`${dir}/method`)).trim(), "--console");
+      assert.strictEqual(changes(), 1);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("finishes through the localhost callback when the browser runs on this machine", () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const { fs, dir, controller, waiting, finished } = yield* makeHarness();
+      yield* spawner.exitCode(ChildProcess.make("mkfifo", [`${dir}/callback`]));
+      yield* controller.start(owner, Effect.void, undefined, undefined, "server");
+      const prompt = yield* waiting;
+      assert.deepInclude(prompt.interaction, { url: OPENED_URL, acceptsCallback: false });
+      // The browser follows the link and claude.ai redirects to the CLI's own listener.
+      yield* fs.writeFileString(`${dir}/callback`, "done\n");
+      assert.strictEqual((yield* finished).phase, "succeeded");
+      assert.strictEqual((yield* fs.readFileString(`${dir}/method`)).trim(), "--claudeai");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("fails without echoing a rejected code", () =>
+    Effect.gen(function* () {
+      const { controller, waiting, finished, changes } = yield* makeHarness();
+      yield* controller.start(owner, Effect.void, "claudeai", undefined, "client");
+      const prompt = yield* waiting;
+      const malformed = yield* Effect.flip(
+        controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "secret code-123" }),
       );
-    });
-    return { spawner, spawned, written };
+      assert.notInclude(malformed.detail, "secret");
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "secret-code-123" });
+      const done = yield* finished;
+      assert.strictEqual(done.phase, "failed");
+      assert.notInclude(JSON.stringify(done), "secret-code-123");
+      // The CLI ran to the end, so the provider re-probes even though sign-in failed.
+      assert.strictEqual(changes(), 1);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("fails when the CLI exits 0 but auth status is signed out", () =>
+    Effect.gen(function* () {
+      const { controller, waiting, finished } = yield* makeHarness({ statusSaysSignedOut: true });
+      yield* controller.start(owner, Effect.void, "claudeai", undefined, "client");
+      const prompt = yield* waiting;
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code" });
+      const done = yield* finished;
+      assert.strictEqual(done.phase, "failed");
+      assert.include(done.message, "did not report a signed-in account");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("cancel stops the CLI", () =>
+    Effect.gen(function* () {
+      const { fs, dir, controller, waiting, changes } = yield* makeHarness();
+      yield* controller.start(owner, Effect.void, "claudeai", undefined, "client");
+      const prompt = yield* waiting;
+      const pid = Number((yield* fs.readFileString(`${dir}/pid`)).trim());
+      assert.strictEqual((yield* controller.cancel(owner, prompt.flowId!)).phase, "cancelled");
+      assert.throws(() => process.kill(pid, 0));
+      // The stopped CLI may have saved an account, so the provider re-probes.
+      assert.strictEqual(changes(), 1);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("logout runs the CLI's own logout", () =>
+    Effect.gen(function* () {
+      const { fs, dir, controller, changes } = yield* makeHarness();
+      yield* fs.writeFileString(`${dir}/signed-in`, "");
+      const state = yield* controller.logout(Effect.void);
+      assert.strictEqual(state.message, "Signed out of Claude Code.");
+      assert.isFalse(yield* fs.exists(`${dir}/signed-in`));
+      assert.strictEqual(changes(), 1);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  // exowatt: P3's sign-in check (one real prompt) rides on the controller for Settings' re-check.
+  it.effect("exposes the sign-in check stamped with the instance", () =>
+    Effect.gen(function* () {
+      const controller = yield* makeClaudeAuth({
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        credentialKey: "claude:home:/synthetic",
+        binaryPath: "claude",
+        environment: {},
+        onChanged: Effect.void,
+        verify: Effect.succeed({
+          status: "authenticated" as const,
+          message: "Signed in.",
+          checkedAt: "2026-12-13T00:00:00.000Z",
+        }),
+      }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/synthetic"));
+      assert.deepStrictEqual(yield* controller.verify!, {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        status: "authenticated",
+        message: "Signed in.",
+        checkedAt: "2026-12-13T00:00:00.000Z",
+      });
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it("accepts only Anthropic sign-in links", () => {
+    assert.strictEqual(claudeSignInUrl(PRINTED_URL), PRINTED_URL);
+    assert.strictEqual(claudeSignInUrl(OPENED_URL), OPENED_URL);
+    for (const url of [
+      "http://claude.ai/oauth/authorize",
+      "https://claude.ai.evil.test/oauth",
+      "https://user:pass@claude.ai/oauth",
+      "javascript:alert(1)",
+    ]) {
+      assert.isUndefined(claudeSignInUrl(url));
+    }
   });
-
-const authLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
-
-const makeController = (exitCode: number, verifyStatus: "authenticated" | "unauthenticated") =>
-  Effect.gen(function* () {
-    const fake = yield* fakeLogin(exitCode);
-    let verified = 0;
-    const controller = yield* makeClaudeAuth({
-      instanceId,
-      settings: { binaryPath: "claude", homePath: "/synthetic/claude-home" },
-      environment: { PATH: "/usr/bin" },
-      cwd: "/synthetic/state",
-      verify: Effect.sync(() => {
-        verified += 1;
-        return {
-          status: verifyStatus,
-          message:
-            verifyStatus === "authenticated"
-              ? "Signed in to Claude."
-              : "Sign in to Claude to use it in P3.",
-          checkedAt: "2026-11-10T00:00:00.000Z",
-        };
-      }),
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
-    return { controller, fake, verified: () => verified };
-  });
-
-describe("makeClaudeAuth", () => {
-  it.effect("shows Claude's sign-in link, sends the pasted code and re-checks", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { controller, fake, verified } = yield* makeController(0, "authenticated");
-        const waiting = yield* controller.start("owner");
-        assert.equal(waiting.phase, "waiting");
-        assert.equal(waiting.authorizationUrl, new URL(MANUAL_URL).href);
-        assert.equal(waiting.interaction?.type, "credentials");
-        assert.deepEqual(fake.spawned[0]?.args, ["auth", "login"]);
-        // The link opens in the person's browser, never on the server's host.
-        assert.equal(fake.spawned[0]?.env.BROWSER, "true");
-        assert.equal(fake.spawned[0]?.env.CLAUDE_CONFIG_DIR, "/synthetic/claude-home");
-
-        const done = yield* controller.respond!("owner", {
-          instanceId,
-          flowId: waiting.flowId!,
-          interactionId: waiting.interaction!.id,
-          response: { type: "credentials", values: { code: " abc#state \n" } },
-        });
-        assert.deepEqual(fake.written, ["abc#state\n"]);
-        assert.equal(done.phase, "succeeded");
-        assert.equal(verified(), 1);
-      }),
-    ).pipe(Effect.provide(authLayer)),
-  );
-
-  it.effect("fails a rejected code with a way forward", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { controller, verified } = yield* makeController(1, "authenticated");
-        const waiting = yield* controller.start("owner");
-        const done = yield* controller.respond!("owner", {
-          instanceId,
-          flowId: waiting.flowId!,
-          interactionId: waiting.interaction!.id,
-          response: { type: "credentials", values: { code: "wrong" } },
-        });
-        assert.equal(done.phase, "failed");
-        assert.include(done.message ?? "", "Start sign-in again");
-        assert.equal(verified(), 0);
-      }),
-    ).pipe(Effect.provide(authLayer)),
-  );
-
-  it.effect("reports a login that still fails the check", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { controller } = yield* makeController(0, "unauthenticated");
-        const waiting = yield* controller.start("owner");
-        const done = yield* controller.respond!("owner", {
-          instanceId,
-          flowId: waiting.flowId!,
-          interactionId: waiting.interaction!.id,
-          response: { type: "credentials", values: { code: "abc" } },
-        });
-        assert.equal(done.phase, "failed");
-        assert.equal(done.message, "Sign in to Claude to use it in P3.");
-      }),
-    ).pipe(Effect.provide(authLayer)),
-  );
-
-  it.effect("cancels and hides the flow from other windows", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { controller } = yield* makeController(0, "authenticated");
-        const waiting = yield* controller.start("owner");
-        const other = yield* controller.start("someone-else").pipe(Effect.flip);
-        assert.include(other.detail, "another window");
-        const cancelled = yield* controller.cancel("owner", waiting.flowId!);
-        assert.equal(cancelled.phase, "cancelled");
-        assert.isNull(cancelled.authorizationUrl);
-      }),
-    ).pipe(Effect.provide(authLayer)),
-  );
 });

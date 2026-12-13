@@ -2,6 +2,7 @@ import type { ProviderInstanceId, ProviderOptionSelection } from "@t3tools/contr
 
 const MODEL_KEY_PREFIX = "model:";
 const LEGACY_SECTION_KEY_PREFIX = "legacy-models:";
+const SUB_PROVIDER_SECTION_KEY_PREFIX = "sub-provider:";
 
 export function modelPickerModelKey(instanceId: ProviderInstanceId, slug: string): string {
   return `${MODEL_KEY_PREFIX}${instanceId.length}:${instanceId}${slug}`;
@@ -105,4 +106,11 @@ export function parseModelPickerComboKey(key: string): {
   } catch {
     return null;
   }
+}
+
+export function modelPickerSubProviderSectionKey(
+  instanceId: ProviderInstanceId,
+  subProvider: string,
+): string {
+  return `${SUB_PROVIDER_SECTION_KEY_PREFIX}${instanceId.length}:${instanceId}${subProvider}`;
 }

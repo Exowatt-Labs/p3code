@@ -37,6 +37,10 @@ function phiProbeSpawner(version: string) {
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(900_000_002),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(versionProbe ? 0 : 1)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(versionProbe ? 0 : 1),
+        }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -54,7 +58,7 @@ function phiProbeSpawner(version: string) {
 const settings = { enabled: true, binaryPath: "phi", launchArgs: "", customModels: [] } as const;
 
 const probe = (version: string) =>
-  checkPiProviderStatus(settings, {}, undefined, PHI_PROVIDER_FLAVOR).pipe(
+  checkPiProviderStatus(settings, {}, undefined, undefined, PHI_PROVIDER_FLAVOR).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, phiProbeSpawner(version)),
   );
 
@@ -373,7 +377,7 @@ describe("Phi model policy", () => {
 
   it.effect("filters the models a probe found", () =>
     Effect.gen(function* () {
-      const snapshot = yield* checkPiProviderStatus(settings, {}, undefined, {
+      const snapshot = yield* checkPiProviderStatus(settings, {}, undefined, undefined, {
         ...PHI_PROVIDER_FLAVOR,
         selectModels: (models, context) => filterPhiModels(models, policy, context.activeModel),
       }).pipe(

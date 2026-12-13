@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
-  T3_CODE_ORCHESTRATION_SECTIONS,
+  t3CodeOrchestrationSections,
 } from "./orchestrationInstructions.ts";
 
 // exowatt: agents link other threads as `p3://thread/<id>` and PRs by full URL (plan D3).
@@ -18,7 +18,10 @@ describe("P3 orchestration instructions", () => {
   });
 
   it("keeps every section under Codex's 4,000-byte entry limit", () => {
-    for (const section of T3_CODE_ORCHESTRATION_SECTIONS) {
+    for (const section of [
+      ...t3CodeOrchestrationSections(true, { themeRouting: true }),
+      ...t3CodeOrchestrationSections(false, { themeRouting: true }),
+    ]) {
       assert.isBelow(new TextEncoder().encode(section).length, 4_000);
     }
   });

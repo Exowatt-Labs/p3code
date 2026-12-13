@@ -21,7 +21,7 @@ import { requestExowattPushSync } from "../../connection/exowatt-push-registrati
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { runtime } from "../../lib/runtime";
 import { exowattPushEnvironment } from "../../state/exowatt-push";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { EXOWATT_PUSH_TYPE_LABELS } from "../agent-awareness/exowattPush";
@@ -65,7 +65,7 @@ export function ExowattNotificationsScreen() {
   const environmentMenu = useSettingsEnvironmentMenu();
   const { selectedTargets } = useSettingsEnvironmentFilter();
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomSet(updateMobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
   const permissionGranted = useAtomValue(permissionGrantedAtom);
   const setPermissionGranted = useAtomSet(permissionGrantedAtom);
   const enabledPreference = AsyncResult.isSuccess(preferences)
@@ -75,7 +75,7 @@ export function ExowattNotificationsScreen() {
 
   const setPushes = async (enabled: boolean) => {
     if (!enabled) {
-      savePreferences({ exowattPushEnabled: false });
+      await savePreferences({ exowattPushEnabled: false });
       requestExowattPushSync();
       return;
     }
@@ -95,7 +95,7 @@ export function ExowattNotificationsScreen() {
       return;
     }
     setPermissionGranted(true);
-    savePreferences({ exowattPushEnabled: true });
+    await savePreferences({ exowattPushEnabled: true });
     requestExowattPushSync();
   };
 

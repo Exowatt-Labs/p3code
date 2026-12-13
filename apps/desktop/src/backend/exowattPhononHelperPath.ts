@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Probes for the bundled helper binary before the backend spawns.
+// oxlint-disable effecttsgo/node-builtin-import -- Probes for the bundled helper binary before the backend spawns.
 // Exowatt: tells the local environment server where the Phonon-2 helper is, so its
 // speech catalog can offer the phonon-coreml engine (apps/server/src/speech/exowatt/phonon).
 import * as NodeFS from "node:fs";

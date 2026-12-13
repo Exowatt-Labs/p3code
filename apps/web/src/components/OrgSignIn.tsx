@@ -16,8 +16,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "../env";
-import { readPrimaryEnvironmentTarget } from "../environments/primary";
-import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { readPrimaryEnvironmentTarget } from "../environments/primary/target";
+import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../localApi";
 import { cn, isMacPlatform } from "../lib/utils";
 import { usePrimaryEnvironment } from "../state/environments";
@@ -240,7 +240,9 @@ function SlowStartHint({ organization }: { readonly organization: string }) {
 }
 
 function SignInLink({ url }: { readonly url: string }) {
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "sign-in link" });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: namedClipboardTarget("sign-in link"),
+  });
   return (
     <div className="space-y-1.5">
       <p className="text-xs text-muted-foreground">

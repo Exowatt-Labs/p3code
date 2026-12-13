@@ -2,7 +2,7 @@
 
 This is the **behavioural contract** of the Exowatt patch stack on upstream T3 Code. A rebase that compiles but drops or re-shapes a row here is a regression, even if upstream has something with a similar name. Keep the delta small and additive; see [Patch stack rules](../../exowatt/README.md#patch-stack-rules). Read this ledger **before resolving** rebase conflicts, not just before releasing.
 
-Current upstream base: `v0.1.10-nightly.20261114.4695`, merged into `exowatt/main` (previous merge `v0.1.8-nightly.20261108.4353`, moved from `v0.1.3-nightly.20261026.3726`; see [Upstream overlaps decided in the 0.1.8 move](#upstream-overlaps-decided-in-the-018-move) and [Merging upstream](#merging-upstream)).
+Current upstream base: `3aaf85a9aea5829f0a49c30fafa13561e2170762` (T3 main, 2026-12-13), following `v0.1.10-nightly.20261114.4695`. See [Merging upstream](#merging-upstream).
 
 ## Invariants to preserve on every rebase
 
@@ -229,6 +229,13 @@ The second merge (`v0.1.10-nightly.20261114.4695`, 1,684 upstream commits) broug
 - Pi `thinkingCapabilities.ts` → upstream's `modelCapabilities.ts`, with P3's `thinkingLevel` id and `role: "reasoning"` (F05).
 - `EXOWATT_P3_SERVER_COMPAT` → `p3.7` (new RPCs, F32).
 - Upstream's model-gated drafts (#24619) → a non-explicit draft seed now applies to a thread that has not started; started threads keep their own model (F13).
+
+### December 13 upstream sync
+
+- T3 now documents in-place renewal for paired devices, project grouping, prompt suggestions, Pi subagents and linked machines. These are shared capabilities, not proof of parity with P3's Phi hand-back, organization policy, thread tools, or direct notifications.
+- Keep Roadrunner for P3 builds. Do not re-enable upstream mobile distribution workflows. The release runbook now lives in [03_release.md](../operations/03_release.md).
+- In `apps/server/src/orchestration-v2/`, verify peer refusal with `ExowattPeerGate.test.ts`, detached-worktree reattachment with `story/specs/exowatt-worktree-resume.story.ts`, and session continuity with `story/specs/exowatt-phi-live-model.story.ts`.
+- The old voice and orchestration internals pages were removed upstream. For P3's Phonon helper and eager Phi MCP tool subset, use the invariants above.
 
 ## Phi workspace-state hand-back contract
 

@@ -1,7 +1,7 @@
 import { CircleEllipsisIcon, InfoIcon } from "lucide-react";
 
 import { APP_GIT_SHA, APP_VERSION, IS_DEV_BUILD } from "../../branding";
-import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { namedClipboardTarget, writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import {
   ADDON_ICON_CLASS,
   ITEM_ICON_CLASS,
@@ -54,7 +54,13 @@ export function makeExowattAboutItem(): CommandPaletteActionItem {
     icon: <InfoIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       try {
-        if (!(await writeTextToClipboard(version.copyText, "P3 Code version information"))) return;
+        if (
+          !(await writeTextToClipboard(
+            version.copyText,
+            namedClipboardTarget("P3 Code version information"),
+          ))
+        )
+          return;
         toastManager.add({
           type: "success",
           title: "Copied version",

@@ -1,46 +1,55 @@
 import type { ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
+import { msg } from "gt-react";
 import { BotIcon, type LucideIcon } from "lucide-react";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
-import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
+import {
+  hasInstanceBadge,
+  shouldShowInstanceBadge,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { THREAD_DETAILS_PANEL_STATUS_DOT_CLASS } from "./threadDetailsPanelStyles";
 
-export function threadRelationshipStatusLabel(status: string | null): string {
+export function threadRelationshipStatusLabel(
+  status: string | null,
+  resolve: MessageResolver = m,
+): string {
   switch (status) {
     case "preparing":
     case "starting":
-      return "Starting";
+      return resolve(msg({ context: "agent status" })`Starting`);
     case "running":
     case "in_progress":
-      return "Running";
+      return resolve(msg({ context: "agent status" })`Running`);
     case "pending":
     case "queued":
-      return "Queued";
+      return resolve(msg({ context: "agent status" })`Queued`);
     case "waiting":
     case "blocked":
-      return "Waiting";
+      return resolve(msg({ context: "agent status" })`Waiting`);
     case "completed":
-      return "Done";
+      return resolve(msg({ context: "agent status" })`Done`);
     case "failed":
     case "error":
-      return "Failed";
+      return resolve(msg({ context: "agent status" })`Failed`);
     case "cancelled":
     case "interrupted":
-      return "Stopped";
+      return resolve(msg({ context: "agent status" })`Stopped`);
     case "rolled_back":
-      return "Reverted";
+      return resolve(msg({ context: "agent status" })`Reverted`);
     case "resolved_native":
-      return "Resolved (native)";
+      return resolve(msg({ context: "agent status" })`Resolved (native)`);
     case "resolved_portable":
-      return "Resolved (portable)";
+      return resolve(msg({ context: "agent status" })`Resolved (portable)`);
     case "consumed":
-      return "Consumed";
+      return resolve(msg({ context: "agent status" })`Consumed`);
     case "superseded":
-      return "Superseded";
+      return resolve(msg({ context: "agent status" })`Superseded`);
     case "idle":
-      return "Idle";
+      return resolve(msg({ context: "agent status" })`Idle`);
     default:
-      return "Unknown";
+      return resolve(msg({ context: "agent status" })`Unknown`);
   }
 }
 
@@ -48,12 +57,15 @@ export function ThreadRelationshipIcon({
   driver,
   provider,
   providerEntries = [],
+  anyInstanceBadge = hasInstanceBadge(providerEntries),
   status,
   fallbackIcon: FallbackIcon = BotIcon,
 }: {
   driver?: ProviderDriverKind | undefined;
   provider?: ServerProvider | undefined;
   providerEntries?: ReadonlyArray<ProviderInstanceEntry>;
+  /** For rows that can't take `providerEntries` but sit in the same list as rows that do. */
+  anyInstanceBadge?: boolean;
   status: string | null;
   fallbackIcon?: LucideIcon;
 }) {
@@ -90,8 +102,8 @@ export function ThreadRelationshipIcon({
         <span
           className={cn(
             THREAD_DETAILS_PANEL_STATUS_DOT_CLASS,
-            "absolute ring-2 ring-card",
-            showInstanceBadge ? "-left-0.5 -top-0.5" : "-right-0.5 -bottom-0.5",
+            "absolute -right-0.5 ring-2 ring-card",
+            anyInstanceBadge ? "-top-0.5" : "-bottom-0.5",
             dotClassName,
           )}
           aria-hidden="true"

@@ -159,7 +159,7 @@ function ServerRow({
       resetAction={
         !disabled && value !== EXOWATT_FEADS_DEFAULT_BASE_URL ? (
           <SettingResetButton
-            label="feads server"
+            ariaLabel="Reset feads server to default"
             onClick={() => onCommit(EXOWATT_FEADS_DEFAULT_BASE_URL)}
           />
         ) : null

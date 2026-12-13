@@ -1,4 +1,5 @@
 import { Minimize2Icon } from "lucide-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 
 import { type ContextWindowSnapshotWithCost, formatContextWindowTokens } from "~/lib/contextWindow";
 import { cn } from "~/lib/utils";
@@ -20,6 +21,7 @@ export function ExowattContextWindowMeter(props: {
   /** The row under the composer shows the percentage beside the ring. */
   showPercentage?: boolean | undefined;
 }) {
+  const locale = useFormattingLocale();
   const { usage, onCompact, compactDisabled, showPercentage } = props;
   const usedPercentage = formatPercentage(usage.usedPercentage);
   const normalizedPercentage = Math.max(0, Math.min(100, usage.usedPercentage ?? 0));
@@ -35,7 +37,7 @@ export function ExowattContextWindowMeter(props: {
   const label =
     usage.maxTokens != null && usedPercentage
       ? `Context window ${usedPercentage} used`
-      : `Context window ${formatContextWindowTokens(usage.usedTokens)} tokens used`;
+      : `Context window ${formatContextWindowTokens(usage.usedTokens, locale)} tokens used`;
 
   return (
     <Popover>
@@ -110,12 +112,12 @@ export function ExowattContextWindowMeter(props: {
                   <span>{usedPercentage}</span>
                   <span className="mx-1">·</span>
                   <span>
-                    {formatContextWindowTokens(usage.usedTokens)}/
-                    {formatContextWindowTokens(usage.maxTokens ?? null)}
+                    {formatContextWindowTokens(usage.usedTokens, locale)}/
+                    {formatContextWindowTokens(usage.maxTokens ?? null, locale)}
                   </span>
                 </>
               ) : (
-                formatContextWindowTokens(usage.usedTokens)
+                formatContextWindowTokens(usage.usedTokens, locale)
               )}
             </div>
           </div>
@@ -138,7 +140,7 @@ export function ExowattContextWindowMeter(props: {
             <div className="flex items-center justify-between gap-3 text-2xs leading-4">
               <span className="text-secondary-label">Total processed</span>
               <span className="font-medium tabular-nums text-secondary-label">
-                {formatContextWindowTokens(usage.totalProcessedTokens ?? null)}
+                {formatContextWindowTokens(usage.totalProcessedTokens ?? null, locale)}
               </span>
             </div>
           ) : null}

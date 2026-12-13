@@ -11,7 +11,7 @@ import {
   type ResponseStreamingMode,
   type ServerSettings,
   type ServerSettingsPatch,
-  isUnconfiguredDefaultInstanceEnabled,
+  resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
 
 /** Whether the socket's client advertised P3's settings values (`clientCapabilities`). */
@@ -50,7 +50,7 @@ export function settingsForStockClient(settings: ServerSettings): ServerSettings
   const providerInstances = { ...settings.providerInstances };
   for (const { instanceId, driver } of P3_ONLY_DEFAULT_ENABLED_INSTANCES) {
     if (Object.hasOwn(providerInstances, instanceId)) continue;
-    if (!isUnconfiguredDefaultInstanceEnabled(instanceId)) continue;
+    if (!resolveProjectProviderInstanceEnabled(settings, null, instanceId)) continue;
     providerInstances[instanceId] = { driver, enabled: true };
   }
   return {

@@ -7,7 +7,6 @@ import { PhiSettings, ProviderDriverKind } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
@@ -49,7 +48,6 @@ import {
 } from "../../provider/phi/PhiWorkspaceState.ts";
 
 export const PHI_PROVIDER = ProviderDriverKind.make("phi");
-const DEFAULT_PHI_SETTINGS: PhiSettings = Schema.decodeSync(PhiSettings)({});
 
 const PHI_MCP_BROWSER_AUTH_ENV = "PHI_MCP_BROWSER_AUTH";
 
@@ -201,9 +199,6 @@ export type PhiAdapterV2DriverEnv =
   | HarnessLaunchEnvironment.HarnessLaunchEnvironment;
 
 export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2DriverEnv> = {
-  driverKind: PHI_PROVIDER,
-  configSchema: PhiSettings,
-  defaultConfig: (): PhiSettings => DEFAULT_PHI_SETTINGS,
   create: Effect.fn("PhiAdapterV2Driver.create")(
     function* (input: ProviderAdapterDriverCreateInput<PhiSettings>) {
       const harnessEnvironment = yield* HarnessLaunchEnvironment.forChild();

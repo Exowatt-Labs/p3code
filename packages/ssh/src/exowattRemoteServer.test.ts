@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the probe suite runs the generated remote probe through the local node binary.
+// oxlint-disable effecttsgo/node-builtin-import -- The probe suite runs the generated remote probe through the local node binary.
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeChildProcess from "node:child_process";
@@ -515,6 +515,7 @@ describe("exowatt prepareRemoteRunner", () => {
       stderr: Stream.empty,
       all: stdoutStream,
       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+      exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
       isRunning: Effect.succeed(false),
       kill: () => Effect.void,
       stdin: Sink.drain,

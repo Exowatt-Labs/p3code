@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   MessageId,
   NodeId,
+  PhiSettings,
   ProjectId,
   type ManagedPolicySummary,
   ProviderDriverKind,
@@ -43,11 +45,10 @@ type ProviderAdapterV2SessionRuntime = ProviderAdapter.ProviderAdapterV2SessionR
 type ProviderAdapterV2TurnMessage = ProviderAdapter.ProviderAdapterV2TurnMessage;
 
 const testLayer = Layer.mergeAll(
-  NodeServices.layer,
   IdAllocator.layer,
   McpProviderSessions.layer,
   TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
-);
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const decodeJsonLine = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -75,6 +76,8 @@ const makeFakePhi = Effect.gen(function* () {
   let spawnEnv: NonNullable<ChildProcess.CommandOptions["env"]> = {};
   let failNextModel = false;
   let failNextThinking = false;
+  // Upstream confirms a cached model against get_state, so the fake reports what set_model applied.
+  let model: { provider: unknown; id: unknown } | undefined;
 
   const emit = (record: PiRpcRecord) =>
     Queue.offer(stdout, new TextEncoder().encode(`${encodeJsonLine(record)}\n`)).pipe(
@@ -95,11 +98,18 @@ const makeFakePhi = Effect.gen(function* () {
       failNextThinking = false;
       return { ...base, success: false, error: "thinking unavailable" };
     }
+    if (record["type"] === "set_model")
+      model = { provider: record["provider"], id: record["modelId"] };
     switch (record["type"]) {
       case "get_state":
         return {
           ...base,
-          data: { thinkingLevel: "high", isStreaming: false, sessionFile: SESSION_FILE },
+          data: {
+            thinkingLevel: "high",
+            isStreaming: false,
+            sessionFile: SESSION_FILE,
+            ...(model === undefined ? {} : { model }),
+          },
         };
       case "get_available_models":
         return { ...base, data: { models: [] } };
@@ -119,6 +129,7 @@ const makeFakePhi = Effect.gen(function* () {
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(999_999_998),
         exitCode: Effect.never,
+        exitStatus: Effect.never,
         isRunning: Effect.succeed(true),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -350,7 +361,7 @@ describe("PhiAdapterV2", () => {
         displayName: undefined,
         environment: [],
         enabled: true,
-        config: PhiAdapterV2Driver.defaultConfig(),
+        config: Schema.decodeSync(PhiSettings)({}),
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
       yield* adapter.openSession({
         threadId: THREAD_ID,
@@ -385,7 +396,7 @@ describe("PhiAdapterV2", () => {
         displayName: undefined,
         environment: [],
         enabled: true,
-        config: PhiAdapterV2Driver.defaultConfig(),
+        config: Schema.decodeSync(PhiSettings)({}),
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
       yield* adapter.openSession({
         threadId: THREAD_ID,

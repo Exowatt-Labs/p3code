@@ -8,6 +8,10 @@ export default defineConfig({
     // Roadrunner PR VM (same ceiling as apps/desktop and apps/web).
     testTimeout: 15_000,
     include: ["src/**/*.test.ts"],
-    setupFiles: ["../shared/src/testing/longTempDir.ts", "../shared/src/testing/providerEnv.ts"],
+    setupFiles: [
+      "../shared/src/testing/longTempDir.ts",
+      "../shared/src/testing/providerEnv.ts",
+      "../shared/src/testing/gitEnv.ts",
+    ],
   },
 });

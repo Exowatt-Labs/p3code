@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { type ContextWindowSnapshotWithCost, formatContextWindowTokens } from "~/lib/contextWindow";
 import {
   deriveExowattPromptCache,
@@ -13,6 +14,7 @@ import {
  * renders nothing for providers that report neither, so the row is upstream's.
  */
 export function ExowattContextUsageDetails(props: { usage: ContextWindowSnapshotWithCost }) {
+  const locale = useFormattingLocale();
   const { usage } = props;
   const cache = deriveExowattPromptCache(usage);
   const showCost = usage.cost != null || usage.costUnpriced === true;
@@ -38,10 +40,12 @@ export function ExowattContextUsageDetails(props: { usage: ContextWindowSnapshot
       {cache !== null ? (
         <>
           <Row label="Prompt cache">{formatExowattCacheHitRate(cache.hitRate)} hit</Row>
-          <Row label="From cache">{formatContextWindowTokens(cache.cachedTokens)}</Row>
-          <Row label="Uncached input">{formatContextWindowTokens(cache.uncachedTokens)}</Row>
+          <Row label="From cache">{formatContextWindowTokens(cache.cachedTokens, locale)}</Row>
+          <Row label="Uncached input">
+            {formatContextWindowTokens(cache.uncachedTokens, locale)}
+          </Row>
           {cache.outputTokens !== null ? (
-            <Row label="Output">{formatContextWindowTokens(cache.outputTokens)}</Row>
+            <Row label="Output">{formatContextWindowTokens(cache.outputTokens, locale)}</Row>
           ) : null}
         </>
       ) : null}

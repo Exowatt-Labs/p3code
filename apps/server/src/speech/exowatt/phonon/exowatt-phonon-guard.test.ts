@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts";
 
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as SpeechCleanupTagger from "../../cleanup/CleanupTagger.ts";
 import { DEFAULT_SPEECH_MODEL_ID } from "../../model.ts";
 import * as SpeechModelStore from "../../SpeechModelStore.ts";
 import * as SpeechService from "../../SpeechService.ts";
@@ -69,6 +70,12 @@ const appleSilicon = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 const speechLayer = SpeechService.layer.pipe(
   Layer.provide(store),
+  Layer.provide(
+    Layer.succeed(SpeechCleanupTagger.SpeechCleanupTagger, {
+      clean: () => Effect.undefined,
+      release: Effect.void,
+    }),
+  ),
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(NodeServices.layer),
 );
