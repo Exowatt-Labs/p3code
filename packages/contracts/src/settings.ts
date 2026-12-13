@@ -611,6 +611,8 @@ export const ClientSettingsFields = Schema.Struct({
   "exowatt.sidebarDensity": ExowattSidebarDensity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_DENSITY)),
   ),
+  // exowatt: P3 shows slim rows; true restores upstream's card rows (sidebarRowLayout applies to them).
+  "exowatt.sidebarCardRows": Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   "exowatt.sidebarSort": ExowattSidebarThreadSortMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE)),
   ),
@@ -899,6 +901,7 @@ export const ClientSettingsPatch = Schema.Struct({
   "exowatt.accent": Schema.optionalKey(ExowattAccent),
   "exowatt.newThreadSunrise": Schema.optionalKey(Schema.Boolean),
   "exowatt.sidebarDensity": Schema.optionalKey(ExowattSidebarDensity),
+  "exowatt.sidebarCardRows": Schema.optionalKey(Schema.Boolean),
   "exowatt.sidebarSort": Schema.optionalKey(ExowattSidebarThreadSortMode),
   "exowatt.sidebarSortReversed": Schema.optionalKey(Schema.Boolean),
   "exowatt.statusLightBlink": Schema.optionalKey(ExowattStatusLightBlink),

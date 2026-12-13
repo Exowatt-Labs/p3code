@@ -132,6 +132,8 @@ const make = Effect.gen(function* () {
           snapshot: input.bundle.snapshot,
           submodules,
           fenced: input.fenced,
+          // exowatt: subagent branches end in "<n>-<slug>", so this name never meets one.
+          detachedBranch: `${HandoffGit.MOVED_BRANCH_PREFIX}${input.handoffId.slice(0, 8)}/thread`,
           extras: input.subagentBranches,
         })
         .pipe(

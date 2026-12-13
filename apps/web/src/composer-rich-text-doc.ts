@@ -18,6 +18,7 @@ import { CodeBlock } from "@tiptap/extension-code-block";
 import { Heading } from "@tiptap/extension-heading";
 import { HorizontalRule } from "@tiptap/extension-horizontal-rule";
 import { Italic, starInputRegex } from "@tiptap/extension-italic";
+import { Paragraph } from "@tiptap/extension-paragraph";
 import {
   combineTransactionSteps,
   getChangedRanges,
@@ -354,6 +355,20 @@ export function surroundSelectionWithMark(
 export const ComposerItalicExtension = Italic.extend({
   addInputRules() {
     return [markInputRuleOutsideCode(starInputRegex, this.type)];
+  },
+});
+
+/**
+ * `tight` marks a paragraph parsed from the line right after a list, so the draft keeps the
+ * single newline the user typed instead of gaining a blank line on the next edit.
+ */
+export const ComposerParagraphExtension = Paragraph.extend({
+  // Ctrl/Cmd+click would node-select and outline the whole line (Wispr Flow holds Ctrl to dictate).
+  selectable: false,
+  addAttributes() {
+    return {
+      tight: { default: false, keepOnSplit: false, rendered: false },
+    };
   },
 });
 
@@ -1152,8 +1167,9 @@ export function buildTiptapContent(
     }
     const line = entry.line;
     if (!line.list) {
+      const tight = rootLists.length > 0 && line.inline.length > 0;
       flushLists();
-      blocks.push({ type: "paragraph", content: line.inline });
+      blocks.push({ type: "paragraph", ...(tight && { attrs: { tight } }), content: line.inline });
       continue;
     }
     const item: PendingItem = { prefix: line.list, content: line.inline, children: [] };
@@ -1286,11 +1302,14 @@ function needsBlankLineBetween(blocks: readonly ProseMirrorNode[], index: number
   const block = blocks[index]!;
   const isEmptyParagraph = (node: ProseMirrorNode | undefined) =>
     node?.type.name === "paragraph" && node.content.size === 0;
-  if (LIST_NODE_NAMES.has(previous.type.name)) {
-    let next = index;
-    while (isEmptyParagraph(blocks[next])) next += 1;
-    return blocks[next]?.type.name === "paragraph";
+  // After a list the blank line sits right before the prose, so empty lines left after the
+  // list keep their own offsets; a tight paragraph was typed on the line after the list.
+  if (block.type.name === "paragraph" && block.content.size > 0) {
+    let before = index - 1;
+    while (before > 0 && isEmptyParagraph(blocks[before])) before -= 1;
+    if (LIST_NODE_NAMES.has(blocks[before]!.type.name)) return block.attrs.tight !== true;
   }
+  if (LIST_NODE_NAMES.has(previous.type.name)) return false;
   if (previous.type.name === "blockquote") {
     return block.type.name === "paragraph" && block.content.size > 0;
   }

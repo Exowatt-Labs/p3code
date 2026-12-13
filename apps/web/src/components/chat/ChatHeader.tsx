@@ -199,9 +199,12 @@ export const ChatHeader = memo(function ChatHeader({
       title: activeThreadTitle,
     });
   };
-  const closeRename = () => {
+  const closeRename = ({ focusAfterEvent = false } = {}) => {
     flushSync(() => setRenaming(null));
-    titleButtonRef.current?.focus({ preventScroll: true });
+    const focus = () => titleButtonRef.current?.focus({ preventScroll: true });
+    // The title's tooltip opens on that focus and its Escape dismiss would stop this same keydown.
+    if (focusAfterEvent) setTimeout(focus, 0);
+    else focus();
   };
   const commitRename = (title: string) => {
     setRenaming(null);
@@ -278,7 +281,7 @@ export const ChatHeader = memo(function ChatHeader({
     } else if (event.key === "Escape") {
       event.preventDefault();
       renameCommittedRef.current = true;
-      closeRename();
+      closeRename({ focusAfterEvent: true });
     }
   };
   // exowatt: "· project" trails the title; a pop-out without a new-thread action shows it plain.

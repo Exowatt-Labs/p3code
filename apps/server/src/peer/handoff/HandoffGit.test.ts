@@ -1666,6 +1666,49 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
     ),
   );
 
+  // exowatt: P3 never resumes on a detached HEAD, so the import names a branch for that case.
+  it.effect("puts work that would arrive detached on the branch it is given, and undoes it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* fileSystem.writeFileString(
+          path.join(laptop, "app.ts"),
+          "export const version = 2;\n",
+        );
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h-detached", outDir });
+        assert.equal(packed.branch, "main");
+        const boxMain = yield* sh(box, ["rev-parse", "main"]);
+
+        const worktree = path.join(root, "box-worktree");
+        const applied = yield* handoff.apply({
+          repoRoot: box,
+          worktreePath: worktree,
+          handoffId: "h-detached",
+          bundlePath: packed.bundlePath,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+          detachedBranch: "t3code/moved/h-detach/thread",
+        });
+        assert.equal(applied.branch, "t3code/moved/h-detach/thread");
+        assert.equal(
+          yield* sh(worktree, ["branch", "--show-current"]),
+          "t3code/moved/h-detach/thread",
+        );
+        assert.equal(yield* sh(worktree, ["rev-parse", "HEAD"]), packed.tip);
+        assert.deepEqual(yield* status(worktree), [" M app.ts"]);
+        assert.equal(yield* sh(box, ["rev-parse", "main"]), boxMain);
+
+        yield* applied.undo;
+        assert.isFalse(yield* fileSystem.exists(worktree));
+        assert.equal(yield* sh(box, ["branch", "--list", "t3code/moved/h-detach/thread"]), "");
+      }),
+    ),
+  );
+
   it.effect("moves a branch that is behind forward, and undoes it when a later step fails", () =>
     Effect.scoped(
       Effect.gen(function* () {

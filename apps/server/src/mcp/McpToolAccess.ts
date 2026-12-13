@@ -373,7 +373,14 @@ export const usesCommandCenter = <P, A, E, R, F>(
             : Effect.fail(refuse()),
         ),
       ),
-    undefined,
+    // Capability holders need not have a calling thread. Never forward via upstream routing.
+    () =>
+      Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "This P3 tool does not support linked-environment routing.",
+        }),
+      ),
   );
 
 const fullAccessRequired =

@@ -1222,6 +1222,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
+  const cardRows = useClientSettings((settings) => settings["exowatt.sidebarCardRows"]);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -4026,14 +4027,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
                       const outline = outlines.get(threadKey);
-                      // exowatt: every P3 row is the slim row; upstream's folder and group rows keep their own.
+                      // exowatt: P3 rows are slim unless card rows are opted into; upstream's folder and group rows keep their own.
                       const rowVariant = outline
                         ? "outline"
                         : folderRow
                           ? folderRowsMultiline
                             ? "folder-multiline"
                             : "folder"
-                          : "slim";
+                          : cardRows
+                            ? "card"
+                            : "slim";
                       return (
                         <MemoSortableThreadRow
                           key={threadKey}

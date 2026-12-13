@@ -95,8 +95,8 @@ Use **Inspect** to pick an element in the app and reveal its color token. Inspec
 successful pick; its hover glow and badge preview the element and color family that click will select.
 **Cancel** or `Escape` exits Inspect and clears its selection and spotlight.
 
-`rightPanel.toggleMaximized` maximizes or restores the open right panel. It has no default shortcut,
-so add one in **Settings** → **Keybindings** if you want to use it.
+`rightPanel.toggleMaximized` maximizes or restores the open right panel with `mod+alt+e`.
+Change it in **Settings** → **Keybindings**.
 
 `thread.copyReference` copies the active thread as a Markdown
 `[<title>](p3://thread/<id>)` link. Its default shortcut is `mod+shift+c`, and it

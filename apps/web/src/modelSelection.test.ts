@@ -132,6 +132,11 @@ describe("instance-scoped model selection", () => {
 
   describe.each([
     {
+      driverName: "phi",
+      availableModel: "default",
+      missingModel: "exowatt/astra",
+    },
+    {
       driverName: "pi",
       availableModel: "default",
       missingModel: "anthropic/claude-sonnet-4",

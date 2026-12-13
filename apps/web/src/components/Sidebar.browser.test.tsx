@@ -1002,9 +1002,10 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => style.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    // exowatt: P3 ships the Working shelf off; these rows exercise it.
+    // exowatt: P3 ships slim rows and the Working shelf off; these card rows exercise both.
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
+      "exowatt.sidebarCardRows": true,
       sidebarRowLayout: layout,
       sidebarWorkingShelfEnabled: true,
     });
@@ -1205,8 +1206,12 @@ describe("sidebar thread card layout", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    // exowatt: P3 ships the Working shelf off; this test reads it.
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
+    // exowatt: P3 ships slim rows and the Working shelf off; this card test reads both.
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      "exowatt.sidebarCardRows": true,
+      sidebarWorkingShelfEnabled: true,
+    });
     const proj = project("t3code");
     const workingWithSubagents = makeThreadFixture({
       environmentId: proj.environmentId,

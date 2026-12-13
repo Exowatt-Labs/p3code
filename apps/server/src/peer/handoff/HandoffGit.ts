@@ -193,6 +193,8 @@ export class HandoffGit extends Context.Service<
       readonly submodules?: WorktreeSubmodules | null | undefined;
       /** True when the move arrived over a non-full-access peer link. */
       readonly fenced?: boolean | undefined;
+      /** exowatt: a new branch for work that would otherwise arrive detached, which P3 never resumes. */
+      readonly detachedBranch?: string | undefined;
       /** Commits the bundle also holds, each to become a new branch here. */
       readonly extras?:
         | ReadonlyArray<{ readonly branch: string; readonly commit: string }>
@@ -2153,13 +2155,20 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           // A returning subagent branch follows the same fast-forward and rollback rules
           // as the thread's own branch. The thread's branch stays with a checkout that already
-          // has it, whatever its commit there, and the moved work arrives detached.
+          // has it. P3 imports use a fresh branch instead of resuming detached.
           let targetBranch = input.branch;
           const branches = [
             ...extras,
             ...(input.branch === null ? [] : [{ branch: input.branch, commit: input.tip }]),
           ];
-          for (const { branch: name, commit } of branches) {
+          // Process the fallback last so it gets the same atomic creation and undo checks.
+          if (input.detachedBranch !== undefined) {
+            branches.push({ branch: input.detachedBranch, commit: input.tip });
+          }
+          for (const entry of branches) {
+            const { branch: name, commit } = entry;
+            const fallback = input.detachedBranch !== undefined && entry === branches.at(-1);
+            if (fallback && targetBranch !== null) continue;
             const ref = `refs/heads/${name}`;
             // A checkout can claim the branch without moving its tip. Check again on undo.
             const branchAvailable = Effect.gen(function* () {
@@ -2177,6 +2186,12 @@ const make = Effect.gen(function* () {
               allowNonZeroExit: true,
             });
             const previous = existing.exitCode === 0 ? existing.stdout.trim() : null;
+            if (fallback && previous !== null) {
+              return yield* new HandoffGitStepError({
+                step: "worktree",
+                detail: "The destination branch for this move already exists.",
+              });
+            }
             if (!(yield* branchAvailable)) {
               if (name === targetBranch) {
                 targetBranch = null;
@@ -2185,6 +2200,7 @@ const make = Effect.gen(function* () {
               if (previous === commit) continue;
               return yield* new HandoffBranchCheckedOutError({ branch: name });
             }
+            if (fallback) targetBranch = name;
             if (previous === commit) continue;
             const canAdvance =
               previous === null ||
