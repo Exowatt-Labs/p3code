@@ -1,5 +1,6 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
+  ProviderDriverKind,
   type CustomModelSetting,
   type ServerProvider,
   type ServerProviderModel,
@@ -8,6 +9,12 @@ import type { PiSettings } from "../settings.ts";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import {
+  brokenVersionDetail,
+  noCompatibilityPolicy,
+  type ProviderCompatibilityLookup,
+} from "@t3tools/provider-core/server/compatibility";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -62,10 +69,8 @@ const PI_PRESENTATION = {
 const VERSION_PROBE_TIMEOUT_MS = 10_000;
 const PI_RPC_DISCOVERY_TIMEOUT_MS = 30_000;
 const PI_TEXT_GENERATION_DISCOVERY_TIMEOUT_MS = 5_000;
-// Earlier releases persist background set_thinking_level requests as the user's global default.
-export const MINIMUM_PI_VERSION = "0.84.3";
-// exowatt: `auth check --json --no-refresh` arrived in 0.84.1. Pi's floor is past it, but a
-// flavor's (Phi 0.83) is not, and an older CLI would read the words as a prompt.
+// exowatt: `auth check --json --no-refresh` arrived in 0.84.1. A flavor's (Phi 0.83) floor is
+// not past it, and an older CLI would read the words as a prompt.
 const PI_AUTH_CHECK_VERSION = "0.84.1";
 
 const decodePiAuthCheck = Schema.decodeUnknownOption(
@@ -81,9 +86,10 @@ export interface PiProviderFlavor {
   readonly presentation: ServerProviderPresentation;
   readonly defaultBinary: string;
   readonly missingBinaryMessage: string;
-  readonly minimumVersion: string;
+  /** A hard version floor; without one only the host's compatibility policy rates versions. */
+  readonly minimumVersion?: string;
   readonly parseVersion: (output: string) => string | null;
-  readonly isSupportedVersion: (version: string) => boolean;
+  readonly isSupportedVersion?: (version: string) => boolean;
   readonly noModelsMessage: string;
   /**
    * exowatt: the models to offer out of those found, read on every probe. `activeModel` is the
@@ -101,9 +107,7 @@ export const PI_PROVIDER_FLAVOR: PiProviderFlavor = {
   defaultBinary: "pi",
   missingBinaryMessage:
     "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`.",
-  minimumVersion: MINIMUM_PI_VERSION,
   parseVersion: parseGenericCliVersion,
-  isSupportedVersion: (version) => compareSemverVersions(version, MINIMUM_PI_VERSION) >= 0,
   noModelsMessage:
     "Pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key in ~/.pi/agent.",
 };
@@ -217,6 +221,43 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
   return connection;
 });
 
+// A failed response echoes Pi's own `command` field as the operation, so log only names we sent.
+const PI_LOGGED_RPC_OPERATIONS = new Set([
+  "spawn",
+  "read",
+  "write",
+  "exit",
+  "terminate",
+  "get_state",
+  "get_available_models",
+  "get_commands",
+]);
+
+const PI_PROJECT_TRUST_ARGUMENTS = new Set(["--approve", "-a", "--no-approve", "-na"]);
+
+const readPiInventory = Effect.fn("PiProviderStatus.readPiInventory")(function* (
+  piSettings: PiSettings,
+  environment: NodeJS.ProcessEnv,
+  launchArgs: ReadonlyArray<string>,
+  timeoutMs: number,
+  cwd: string | undefined,
+  flavor: PiProviderFlavor,
+) {
+  const connection = yield* makePiDiscoveryConnection(
+    piSettings,
+    environment,
+    launchArgs,
+    cwd,
+    flavor,
+  );
+  const stateData = yield* connection.request({ type: "get_state" }, timeoutMs);
+  const modelsData = yield* connection.request({ type: "get_available_models" }, timeoutMs);
+  const commandsData = yield* connection
+    .request({ type: "get_commands" }, timeoutMs)
+    .pipe(Effect.orElseSucceed(() => undefined));
+  return { stateData, modelsData, commandsData };
+}, Effect.scoped);
+
 // Text generation runs Pi with --no-extensions, so it cannot load models that an
 // extension or package registers. Listing models with that launch tells them apart.
 const discoverPiTextGenerationModelSlugs = Effect.fn(
@@ -271,18 +312,33 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
     }),
     Effect.forkScoped,
   );
-  const connection = yield* makePiDiscoveryConnection(
+  const { stateData, modelsData, commandsData } = yield* readPiInventory(
     piSettings,
     environment,
     launchArgs,
+    timeoutMs,
     cwd,
     flavor,
+  ).pipe(
+    // Pi's RPC mode reads stdin only after session_start, so a startup dialog (an MCP adapter asking
+    // to approve a project server) can never be answered and Pi exits. Retry declining project trust
+    // unless the user chose a trust mode, so trusted projects keep their project-local models.
+    Effect.catchIf(
+      (error) =>
+        error._tag === "PiRpcError" &&
+        (error.operation === "read" || error.operation === "exit") &&
+        !launchArgs.some((arg) => PI_PROJECT_TRUST_ARGUMENTS.has(arg)),
+      () =>
+        readPiInventory(
+          piSettings,
+          environment,
+          [...launchArgs, "--no-approve"],
+          timeoutMs,
+          cwd,
+          flavor,
+        ),
+    ),
   );
-  const stateData = yield* connection.request({ type: "get_state" }, timeoutMs);
-  const modelsData = yield* connection.request({ type: "get_available_models" }, timeoutMs);
-  const commandsData = yield* connection
-    .request({ type: "get_commands" }, timeoutMs)
-    .pipe(Effect.orElseSucceed(() => undefined));
   const discoveredModels = yield* Effect.fromResult(parseDiscoveredModels(modelsData, stateData));
   const { slashCommands, skills } = parsePiDiscoveredCommands(commandsData);
   const textGenerationModelSlugs = yield* Fiber.join(textGenerationModelSlugsFiber);
@@ -468,6 +524,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv = process.env,
   cwd?: string,
+  compatibility: ProviderCompatibilityLookup = noCompatibilityPolicy,
   flavor: PiProviderFlavor = PI_PROVIDER_FLAVOR,
 ): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -567,12 +624,26 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "error",
         auth: { status: "unknown" },
-        message: `T3 Code could not determine the ${flavor.label} version. ${flavor.label} ${flavor.minimumVersion} or newer is required.`,
+        message:
+          flavor.minimumVersion === undefined
+            ? `T3 Code could not determine the ${flavor.label} version. Update ${flavor.label}, then refresh its status.`
+            : `T3 Code could not determine the ${flavor.label} version. ${flavor.label} ${flavor.minimumVersion} or newer is required.`,
       },
     });
   }
 
-  if (!flavor.isSupportedVersion(version)) {
+  // Stop before discovery: releases the policy rates broken persist background
+  // set_thinking_level requests as the user's global default. exowatt: a flavor's own
+  // version floor (Phi's) is checked first; the policy is keyed to the Pi driver.
+  const broken =
+    flavor.minimumVersion !== undefined && flavor.isSupportedVersion?.(version) === false
+      ? `${flavor.label} ${version} is unsupported. Update to ${flavor.label} ${flavor.minimumVersion} or newer.`
+      : brokenVersionDetail({
+          name: flavor.label,
+          version,
+          advisory: yield* compatibility(ProviderDriverKind.make("pi"), version),
+        });
+  if (broken !== undefined) {
     return buildServerProvider({
       presentation: flavor.presentation,
       enabled: piSettings.enabled,
@@ -583,7 +654,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version,
         status: "error",
         auth: { status: "unknown" },
-        message: `${flavor.label} ${version} is unsupported. Update to ${flavor.label} ${flavor.minimumVersion} or newer.`,
+        message: broken,
       },
     });
   }
@@ -618,8 +689,12 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     Effect.exit,
   );
   if (Exit.isFailure(discoveryExit)) {
+    const failure = Cause.findErrorOption(discoveryExit.cause);
     yield* Effect.logWarning(`${flavor.label} RPC discovery failed.`, {
       errorTag: causeErrorTag(discoveryExit.cause),
+      ...(Option.isSome(failure) && PI_LOGGED_RPC_OPERATIONS.has(failure.value.operation)
+        ? { operation: failure.value.operation }
+        : {}),
     });
     return buildServerProvider({
       presentation: flavor.presentation,

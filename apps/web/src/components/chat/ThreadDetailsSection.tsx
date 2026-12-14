@@ -1,25 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
-import {
-  THREAD_DETAILS_PANEL_CARD_CLASS,
-  THREAD_DETAILS_PANEL_HEADING_CLASS,
-} from "./threadDetailsPanelStyles";
-
-/** One floating card of sections; it hides while none of its sections has content. */
-export function ThreadDetailsGroup({ children }: { children: ReactNode }) {
-  return (
-    <div
-      data-thread-details-group
-      className={cn(
-        THREAD_DETAILS_PANEL_CARD_CLASS,
-        "not-has-[>section>:last-child:not(:empty)]:hidden",
-      )}
-    >
-      {children}
-    </div>
-  );
-}
+import { THREAD_DETAILS_PANEL_HEADING_CLASS } from "./threadDetailsPanelStyles";
 
 export function ThreadDetailsSection({
   headingId,

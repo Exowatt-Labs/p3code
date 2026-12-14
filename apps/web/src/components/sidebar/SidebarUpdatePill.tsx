@@ -1,13 +1,13 @@
-import {
-  type DesktopBridge,
-  type DesktopUpdateState,
-  managedUpdatesDenial,
-} from "@t3tools/contracts";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
 import { TriangleAlertIcon } from "lucide-react";
-import { type ComponentProps, useId, useRef, useState } from "react";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
@@ -19,8 +19,10 @@ import {
   getArm64IntelBuildWarningDescription,
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateDisabledReason,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
+  installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
@@ -120,15 +122,18 @@ function resolveSidebarUpdatePresentation({
   } as const;
 }
 
-export function resolveSidebarUpdateControlState(input: {
-  readonly state: DesktopUpdateState | null;
-  readonly showCheckIcon: boolean;
-  readonly isActionPending: boolean;
-  readonly everything?: { readonly hasUpdates: boolean; readonly summary: string };
-  readonly run?: UpdateEverythingRun | null;
-  /** A managed policy that turns updates off explains the disabled control. */
-  readonly updatesDenial?: string | undefined;
-}) {
+export function resolveSidebarUpdateControlState(
+  input: {
+    readonly state: DesktopUpdateState | null;
+    readonly showCheckIcon: boolean;
+    readonly isActionPending: boolean;
+    readonly everything?: { readonly hasUpdates: boolean; readonly summary: string };
+    readonly run?: UpdateEverythingRun | null;
+    /** A managed policy that turns updates off explains the disabled control. */
+    readonly updatesDenial?: string | undefined;
+  },
+  resolve: MessageResolver = m,
+) {
   const action = input.state ? resolveDesktopUpdateButtonAction(input.state) : "none";
   const isDownloading = input.state?.status === "downloading";
   const run = input.run ?? null;
@@ -144,20 +149,20 @@ export function resolveSidebarUpdateControlState(input: {
   });
   const idleTooltip =
     !presentation.showUpdateDetails && !input.showCheckIcon
-      ? getDesktopUpdateIdleTooltip(input.state, input.updatesDenial)
+      ? getDesktopUpdateIdleTooltip(input.state, input.updatesDenial, resolve)
       : null;
   const tooltip =
     runsEverything && input.everything
       ? input.everything.summary
       : presentation.showUpdateDetails
         ? input.state
-          ? getDesktopUpdateButtonTooltip(input.state)
-          : "Update available"
+          ? getDesktopUpdateButtonTooltip(input.state, resolve)
+          : resolve(msg("Update available"))
         : input.showCheckIcon
-          ? "Checking for updates…"
+          ? resolve(msg("Checking for updates…"))
           : !idleTooltip?.detail && input.state?.status === "up-to-date"
-            ? "P3 Code is up to date. Check again"
-            : (idleTooltip?.title ?? "Check for updates");
+            ? resolve(msg("P3 Code is up to date. Check again"))
+            : (idleTooltip?.title ?? resolve(msg("Check for updates")));
   const disabled = input.showCheckIcon
     ? true
     : runsEverything
@@ -193,15 +198,19 @@ export function SidebarUpdateArchitectureWarning() {
 
 function SidebarUpdateArchitectureWarningContent() {
   const state = useDesktopUpdateState();
+  const messages = useMessages();
   const visible = shouldShowArm64IntelBuildWarning(state);
-  const description = state && visible ? getArm64IntelBuildWarningDescription(state) : null;
+  const description =
+    state && visible ? getArm64IntelBuildWarningDescription(state, messages) : null;
 
   if (!visible || !description) return null;
 
   return (
     <Alert variant="warning">
       <TriangleAlertIcon />
-      <AlertTitle>Intel build on Apple Silicon</AlertTitle>
+      <AlertTitle>
+        <T>Intel build on Apple Silicon</T>
+      </AlertTitle>
       <AlertDescription>{description}</AlertDescription>
     </Alert>
   );
@@ -226,12 +235,12 @@ export async function downloadLocalUpdate(
     const actionError = shouldToastDesktopUpdateActionResult(result)
       ? getDesktopUpdateActionError(result)
       : null;
-    if (actionError) reportError("Could not download update", actionError);
+    if (actionError) reportError(m(msg("Could not download update")), actionError);
     return result.completed;
   } catch (error) {
     reportError(
-      "Could not start update download",
-      error instanceof Error ? error.message : "An unexpected error occurred.",
+      m(msg("Could not start update download")),
+      thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
     );
     return false;
   }
@@ -243,7 +252,7 @@ async function installLocalUpdate(
   expectedVersion?: string,
 ): Promise<boolean> {
   try {
-    const result = await bridge.installUpdate(expectedVersion);
+    const result = await installDesktopUpdate(bridge, expectedVersion);
     if (!result.accepted) {
       showDesktopUpdateDownloadedToast(bridge, result.state);
       return false;
@@ -252,12 +261,12 @@ async function installLocalUpdate(
       ? getDesktopUpdateActionError(result)
       : null;
     if (!actionError) return true;
-    reportError("Could not install update", actionError);
+    reportError(m(msg("Could not install update")), actionError);
     return false;
   } catch (error) {
     reportError(
-      "Could not install update",
-      error instanceof Error ? error.message : "An unexpected error occurred.",
+      m(msg("Could not install update")),
+      thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
     );
     return false;
   }
@@ -269,8 +278,10 @@ export function SidebarUpdatePill() {
 
 function SidebarUpdateControl() {
   const state = useDesktopUpdateState();
+  const gt = useGT();
+  const messages = useMessages();
   // The desktop updates this machine, whose policy the primary environment reports.
-  const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy());
+  const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy(), messages);
   const refreshOrgSetup = useRefreshOrgSetup();
   const [isActionPending, setIsActionPending] = useState(false);
   const [providerCheck, setProviderCheck] = useState<"button" | "dialog" | null>(null);
@@ -317,20 +328,30 @@ function SidebarUpdateControl() {
     disabled,
     iconStatus,
     idleTooltip,
+    isDownloading,
     isInteractionDisabled,
     isRunningEverything,
     runsEverything,
     showUpdateDetails,
     showUpdateIconState,
     tooltip,
-  } = resolveSidebarUpdateControlState({
-    state,
-    showCheckIcon,
-    isActionPending,
-    everything,
-    run,
-    updatesDenial,
-  });
+  } = resolveSidebarUpdateControlState(
+    {
+      state,
+      showCheckIcon,
+      isActionPending,
+      everything,
+      run,
+      updatesDenial,
+    },
+    messages,
+  );
+  // A local update alone still confirms through the dialog when it would leave servers behind.
+  const confirmsEverything =
+    runsEverything ||
+    (localUpdateVersion !== null &&
+      !isDownloading &&
+      everything.rows.some((row) => row.skipped !== null));
   const showReleaseNotesPopover =
     !isRunningEverything && shouldUseSidebarUpdateReleaseNotesPopover(showUpdateDetails, state);
 
@@ -348,11 +369,18 @@ function SidebarUpdateControl() {
     const bridge = window.desktopBridge;
     if (isInteractionDisabled) return;
 
-    if (runsEverything) {
+    if (confirmsEverything) {
       setIsConfirmingEverything(true);
       // Machines that still cache an older latest version add their rows while the dialog is open.
       setProviderCheck("dialog");
-      void checkProviderUpdates({ quiet: true }).finally(() => setProviderCheck(null));
+      // With no app update on offer, a newer build found now adds this app's row too.
+      const appCheck =
+        bridge && action === "none" && canCheckForUpdate(state)
+          ? bridge.checkForUpdate()
+          : undefined;
+      void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
+        setProviderCheck(null),
+      );
       return;
     }
 
@@ -384,11 +412,11 @@ function SidebarUpdateControl() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not check for updates",
+            title: gt`Could not check for updates`,
             description:
               updatesDenial ??
               result.state.message ??
-              "Automatic updates are not available in this build.",
+              gt`Automatic updates are not available in this build.`,
           }),
         );
       })
@@ -396,8 +424,8 @@ function SidebarUpdateControl() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not check for updates",
-            description: error instanceof Error ? error.message : "Update check failed.",
+            title: gt`Could not check for updates`,
+            description: thrownErrorMessage(error, m) ?? gt`Update check failed.`,
           }),
         );
       });
@@ -407,6 +435,7 @@ function SidebarUpdateControl() {
   };
 
   const runEverything = async () => {
+    if (!everything.hasUpdates && localUpdateVersion === null) return;
     const bridge = window.desktopBridge;
     setIsConfirmingEverything(false);
     setIsActionPending(true);
@@ -428,8 +457,8 @@ function SidebarUpdateControl() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not update everything",
-          description: error instanceof Error ? error.message : "An unexpected error occurred.",
+          title: gt`Could not update everything`,
+          description: thrownErrorMessage(error, m) ?? gt`An unexpected error occurred.`,
         }),
       );
     }
@@ -445,22 +474,12 @@ function SidebarUpdateControl() {
     );
   };
 
-  if (!isElectron && !runsEverything && !isRunningEverything) return null;
-
-  const statusIcon = (
-    <DesktopUpdateStatusIcon
-      key={showCheckIcon ? checkAnimationKey : iconStatus}
-      downloadPercent={state?.downloadPercent ?? null}
-      isCheckAnimating={showCheckIcon && !prefersReducedMotion}
-      onCheckAnimationIteration={handleCheckAnimationIteration}
-      status={iconStatus}
-    />
-  );
   const confirmDialog = (
     <UpdateEverythingDialog
       open={isConfirmingEverything}
       onOpenChange={setIsConfirmingEverything}
       version={everything.version}
+      serversOnly={localUpdateVersion === null}
       providerCount={everything.providerCount}
       rows={everything.rows}
       restarts={everything.restarts}
@@ -469,166 +488,192 @@ function SidebarUpdateControl() {
     />
   );
 
-  if (run !== null) {
-    const local: UpdateRunLocalState =
-      run.localVersion === null
-        ? null
-        : state?.status === "downloading"
-          ? { status: "downloading", percent: state.downloadPercent }
-          : { status: "waiting" };
-    return (
-      <SidebarMenuItem className="ml-auto flex flex-1">
-        <SidebarUpdateCapsule
-          run={run}
-          local={local}
-          icon={statusIcon}
-          {...(run.localVersion === null && action === "install" && window.desktopBridge
-            ? {
-                onRestart: async () => {
-                  saveUpdateEverythingResult({
-                    localVersion: localUpdateVersion,
-                    updatedServers: 0,
-                    updatedProviders: 0,
-                    failures: [],
-                    restarting: [],
-                  });
-                  if (!(await installLocalUpdate(window.desktopBridge!))) {
-                    clearSavedUpdateEverythingResult();
-                  }
-                },
-              }
-            : {})}
-        />
-        {confirmDialog}
-      </SidebarMenuItem>
+  const canShowIdleDesktopUpdate =
+    isElectron &&
+    state !== null &&
+    getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
+
+  let control: ReactNode = null;
+  if (canShowIdleDesktopUpdate || showUpdateDetails || showCheckIcon) {
+    const statusIcon = (
+      <DesktopUpdateStatusIcon
+        key={showCheckIcon ? checkAnimationKey : iconStatus}
+        downloadPercent={state?.downloadPercent ?? null}
+        isCheckAnimating={showCheckIcon && !prefersReducedMotion}
+        onCheckAnimationIteration={handleCheckAnimationIteration}
+        status={iconStatus}
+      />
     );
+
+    if (run !== null) {
+      const local: UpdateRunLocalState =
+        run.localVersion === null
+          ? null
+          : state?.status === "downloading"
+            ? { status: "downloading", percent: state.downloadPercent }
+            : { status: "waiting" };
+      control = (
+        <SidebarMenuItem
+          data-sidebar-update=""
+          className="@container/sidebar-update ms-auto flex min-w-8 flex-1"
+        >
+          <SidebarUpdateCapsule
+            run={run}
+            current={everything.machines}
+            local={local}
+            icon={statusIcon}
+            {...(run.localVersion === null && action === "install" && window.desktopBridge
+              ? {
+                  onRestart: async () => {
+                    saveUpdateEverythingResult({
+                      localVersion: localUpdateVersion,
+                      updatedServers: 0,
+                      updatedProviders: 0,
+                      failures: [],
+                      restarting: [],
+                    });
+                    if (!(await installLocalUpdate(window.desktopBridge!))) {
+                      clearSavedUpdateEverythingResult();
+                    }
+                  },
+                }
+              : {})}
+          />
+        </SidebarMenuItem>
+      );
+    } else {
+      const updateButton = (
+        <button
+          type="button"
+          aria-label={
+            idleTooltip?.detail ? gt`${{ tooltip }}: ${{ detail: idleTooltip.detail }}` : tooltip
+          }
+          aria-disabled={isInteractionDisabled || undefined}
+          className={cn(
+            "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+            cursorClass,
+            showUpdateIconState
+              ? cn(
+                  "bg-sidebar-control-surface text-sidebar-foreground",
+                  !isInteractionDisabled && "hover:bg-sidebar-row-hover",
+                )
+              : cn(
+                  "text-(--sidebar-icon-color)",
+                  !isInteractionDisabled &&
+                    "hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+                ),
+            disabled && !showUpdateIconState && "opacity-60",
+          )}
+          onClick={handleAction}
+          onBlur={() => {
+            suppressReleaseNotesFocusOpen.current = false;
+            setReleaseNotesTriggerFocusVisible(false);
+          }}
+          onFocus={(event) => {
+            const focusVisible = event.currentTarget.matches(":focus-visible");
+            setReleaseNotesTriggerFocusVisible(focusVisible);
+            if (!showReleaseNotesPopover || !focusVisible) return;
+            if (suppressReleaseNotesFocusOpen.current) {
+              suppressReleaseNotesFocusOpen.current = false;
+              return;
+            }
+            flushSync(() => releaseNotesPopoverHandle.open(releaseNotesTriggerId));
+          }}
+          onKeyDown={(event) => {
+            if (!showReleaseNotesPopover) return;
+            openSidebarUpdateReleaseNotesPopoverOnForwardTab(
+              event,
+              releaseNotesPopoverHandle,
+              releaseNotesTriggerId,
+            );
+          }}
+        >
+          {statusIcon}
+        </button>
+      );
+
+      control = (
+        <SidebarMenuItem data-sidebar-update="" className="ms-auto shrink-0">
+          <Popover
+            handle={releaseNotesPopoverHandle}
+            open={releaseNotesOpen && showReleaseNotesPopover}
+            triggerId={releaseNotesTriggerId}
+            onOpenChange={(open, details) => {
+              if (open && !showReleaseNotesPopover) {
+                details.cancel();
+                return;
+              }
+              handleSidebarUpdateReleaseNotesPopoverOpenChange(open, details);
+              if (!details.isCanceled) setReleaseNotesOpen(open);
+            }}
+          >
+            <Tooltip disabled={showReleaseNotesPopover}>
+              <TooltipTrigger
+                id={releaseNotesTriggerId}
+                render={
+                  <PopoverTrigger
+                    {...(!showReleaseNotesPopover
+                      ? {
+                          "aria-controls": undefined,
+                          "aria-expanded": undefined,
+                          "aria-haspopup": undefined,
+                        }
+                      : {})}
+                    closeDelay={150}
+                    handle={releaseNotesPopoverHandle}
+                    id={releaseNotesTriggerId}
+                    openOnHover={showReleaseNotesPopover}
+                    render={updateButton}
+                  />
+                }
+              />
+              {!showReleaseNotesPopover ? (
+                <TooltipPopup
+                  align="center"
+                  side="top"
+                  variant={showUpdateDetails ? "glass" : "default"}
+                >
+                  {idleTooltip?.detail ? (
+                    <div className="text-left">
+                      <div className="font-medium">{idleTooltip.title}</div>
+                      <div className="text-muted-foreground">{idleTooltip.detail}</div>
+                    </div>
+                  ) : (
+                    <span className="whitespace-pre-line">{tooltip}</span>
+                  )}
+                </TooltipPopup>
+              ) : null}
+            </Tooltip>
+            {showReleaseNotesPopover && state ? (
+              <PopoverPopup
+                align="center"
+                aria-label={gt`Update release notes`}
+                initialFocus={false}
+                onKeyDownCapture={(event) => {
+                  if (
+                    event.key === "Escape" &&
+                    releaseNotesPopupRef.current?.contains(document.activeElement)
+                  ) {
+                    suppressReleaseNotesFocusOpen.current = true;
+                  }
+                }}
+                ref={releaseNotesPopupRef}
+                side="top"
+                tooltipStyle
+              >
+                <SidebarUpdateReleaseNotes shell={window.desktopBridge} state={state} />
+              </PopoverPopup>
+            ) : null}
+          </Popover>
+        </SidebarMenuItem>
+      );
+    }
   }
 
-  const updateButton = (
-    <button
-      type="button"
-      aria-label={idleTooltip?.detail ? `${tooltip}: ${idleTooltip.detail}` : tooltip}
-      aria-disabled={isInteractionDisabled || undefined}
-      className={cn(
-        "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
-        cursorClass,
-        showUpdateIconState
-          ? cn(
-              "bg-sidebar-control-surface text-sidebar-foreground",
-              !isInteractionDisabled && "hover:bg-sidebar-row-hover",
-            )
-          : cn(
-              "text-(--sidebar-icon-color)",
-              !isInteractionDisabled && "hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-            ),
-        disabled && !showUpdateIconState && "opacity-60",
-      )}
-      onClick={handleAction}
-      onBlur={() => {
-        suppressReleaseNotesFocusOpen.current = false;
-        setReleaseNotesTriggerFocusVisible(false);
-      }}
-      onFocus={(event) => {
-        const focusVisible = event.currentTarget.matches(":focus-visible");
-        setReleaseNotesTriggerFocusVisible(focusVisible);
-        if (!showReleaseNotesPopover || !focusVisible) return;
-        if (suppressReleaseNotesFocusOpen.current) {
-          suppressReleaseNotesFocusOpen.current = false;
-          return;
-        }
-        flushSync(() => releaseNotesPopoverHandle.open(releaseNotesTriggerId));
-      }}
-      onKeyDown={(event) => {
-        if (!showReleaseNotesPopover) return;
-        openSidebarUpdateReleaseNotesPopoverOnForwardTab(
-          event,
-          releaseNotesPopoverHandle,
-          releaseNotesTriggerId,
-        );
-      }}
-    >
-      {statusIcon}
-    </button>
-  );
-
   return (
-    <SidebarMenuItem className="ml-auto shrink-0">
-      <Popover
-        handle={releaseNotesPopoverHandle}
-        open={releaseNotesOpen && showReleaseNotesPopover}
-        triggerId={releaseNotesTriggerId}
-        onOpenChange={(open, details) => {
-          if (open && !showReleaseNotesPopover) {
-            details.cancel();
-            return;
-          }
-          handleSidebarUpdateReleaseNotesPopoverOpenChange(open, details);
-          if (!details.isCanceled) setReleaseNotesOpen(open);
-        }}
-      >
-        <Tooltip disabled={showReleaseNotesPopover}>
-          <TooltipTrigger
-            id={releaseNotesTriggerId}
-            render={
-              <PopoverTrigger
-                {...(!showReleaseNotesPopover
-                  ? {
-                      "aria-controls": undefined,
-                      "aria-expanded": undefined,
-                      "aria-haspopup": undefined,
-                    }
-                  : {})}
-                closeDelay={150}
-                handle={releaseNotesPopoverHandle}
-                id={releaseNotesTriggerId}
-                openOnHover={showReleaseNotesPopover}
-                render={updateButton}
-              />
-            }
-          />
-          {!showReleaseNotesPopover ? (
-            <TooltipPopup
-              align="center"
-              side="top"
-              variant={showUpdateDetails ? "glass" : "default"}
-            >
-              {idleTooltip?.detail ? (
-                <div className="text-left">
-                  <div className="font-medium">{idleTooltip.title}</div>
-                  <div className="text-muted-foreground">{idleTooltip.detail}</div>
-                </div>
-              ) : (
-                <span className="whitespace-pre-line">{tooltip}</span>
-              )}
-            </TooltipPopup>
-          ) : null}
-        </Tooltip>
-        {showReleaseNotesPopover && state ? (
-          <PopoverPopup
-            align="center"
-            aria-label="Update release notes"
-            initialFocus={false}
-            onKeyDownCapture={(event) => {
-              if (
-                event.key === "Escape" &&
-                releaseNotesPopupRef.current?.contains(document.activeElement)
-              ) {
-                suppressReleaseNotesFocusOpen.current = true;
-              }
-            }}
-            ref={releaseNotesPopupRef}
-            side="top"
-            tooltipStyle
-          >
-            <SidebarUpdateReleaseNotes
-              shell={window.desktopBridge}
-              state={state}
-              tooltip={tooltip}
-            />
-          </PopoverPopup>
-        ) : null}
-      </Popover>
+    <>
+      {control}
       {confirmDialog}
-    </SidebarMenuItem>
+    </>
   );
 }

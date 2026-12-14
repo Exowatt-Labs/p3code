@@ -1,5 +1,6 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
+import { T, Var } from "gt-react";
 import type { ComponentProps } from "react";
 
 import { cn } from "~/lib/utils";
@@ -25,6 +26,8 @@ const parts = {
   ),
   // "Show N more" starts where the labels of the rows above it start.
   more: cn(THREAD_DETAILS_PANEL_ROW_CLASS, "ps-8 active:scale-100"),
+  heading: cn(THREAD_DETAILS_PANEL_ROW_CLASS, "border-0 pe-1.5"),
+  checks: cn(THREAD_DETAILS_PANEL_META_ACTION_CLASS, "ms-7 min-w-0 border-0 ps-2 font-normal"),
   select: THREAD_DETAILS_PANEL_SELECT_ROW_CLASS,
   primary: THREAD_DETAILS_PANEL_SPLIT_PRIMARY_CLASS,
   secondary: THREAD_DETAILS_PANEL_SPLIT_SECONDARY_CLASS,
@@ -55,22 +58,22 @@ export function ThreadDetailsControl({
     props: mergeProps<"button">(
       {
         type: render ? undefined : "button",
+        // The touch target stays centered within the panel's 32px rows; spilling past them makes scrolling lists overflow.
         className: cn(
-          "relative inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border outline-none transition-[box-shadow,scale] [&:not([aria-haspopup]):not(:disabled):not([aria-disabled=true])]:will-change-[scale] [&:active:not([aria-haspopup])]:scale-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 [&_svg]:shrink-0",
+          "relative inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border outline-none transition-[box-shadow,scale] [&:not([aria-haspopup]):not(:disabled):not([aria-disabled=true])]:will-change-[scale] [&:active:not([aria-haspopup])]:scale-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-8 pointer-coarse:after:min-w-8 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 [&_svg]:shrink-0",
           parts[part],
           multiline && "h-auto min-h-8 py-1.5 disabled:opacity-100 sm:h-auto",
           tone === "muted" && "text-muted-foreground hover:text-foreground/80",
           tone === "primary" &&
-            // The row surface forces a faint hover fill with !important; the solid pill keeps its own.
-            "bg-primary text-primary-foreground hover:text-primary-foreground hover:!bg-primary/85 data-pressed:!bg-primary/85 dark:hover:!bg-primary/85 dark:data-pressed:!bg-primary/85",
+            // The row surface forces a faint hover fill with !important; the pill keeps its own.
+            "bg-black/[0.035] text-foreground/80 hover:text-foreground hover:!bg-black/[0.06] data-pressed:!bg-black/[0.06] dark:bg-white/[0.08] dark:hover:!bg-white/[0.12] dark:data-pressed:!bg-white/[0.12]",
           tone === "destructive" &&
             "text-destructive hover:text-destructive data-pressed:text-destructive",
-          // PR row actions share one 20px pill with a 1px inset focus ring that stays clear of the
-          // label. The solid pill draws it in the canvas color so it shows against the fill.
-          part === "meta" &&
-            (tone === "primary" || tone === "destructive") &&
-            "h-5 focus-visible:ring-1 focus-visible:ring-offset-0",
-          part === "meta" && tone === "primary" && "focus-visible:ring-background",
+          // Keep the inset focus ring clear of the 20px PR labels.
+          (part === "heading" ||
+            part === "checks" ||
+            (part === "meta" && (tone === "primary" || tone === "destructive"))) &&
+            "h-5 focus-visible:ring-1 focus-visible:ring-offset-0 pointer-coarse:h-8",
           part === "meta" &&
             tone === "destructive" &&
             "bg-destructive/10 hover:!bg-destructive/16 data-pressed:!bg-destructive/16 dark:hover:!bg-destructive/16 dark:data-pressed:!bg-destructive/16",
@@ -109,4 +112,34 @@ export function ThreadDetailsControl({
     );
   }
   return control;
+}
+
+export function ThreadDetailsMoreButton({
+  expanded,
+  remaining,
+  onToggle,
+}: {
+  expanded: boolean;
+  remaining: number;
+  onToggle: () => void;
+}) {
+  // exowatt: no chevron; the label lines up with the row labels above it (part "more").
+  return (
+    <ThreadDetailsControl
+      variant="ghost"
+      size="sm"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      part="more"
+      tone="muted"
+    >
+      {expanded ? (
+        <T>Show less</T>
+      ) : (
+        <T>
+          Show <Var>{remaining}</Var> more
+        </T>
+      )}
+    </ThreadDetailsControl>
+  );
 }

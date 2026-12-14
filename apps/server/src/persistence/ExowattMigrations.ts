@@ -4,6 +4,7 @@
 // Add `ExowattMigrations/NNN_Name.ts` plus an entry below; never edit a released one.
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import Exowatt001 from "./ExowattMigrations/001_ThreadHubEntries.ts";
 import Exowatt002 from "./ExowattMigrations/002_ThreadIcons.ts";
@@ -24,6 +25,18 @@ const exowattMigrationEntries = [
 const run = Migrator.make({});
 
 export const runExowattMigrations = Effect.fn("runExowattMigrations")(function* () {
+  // Like upstream's chain, a current ledger takes no write lock, so a read-only recheck passes.
+  const sql = yield* SqlClient.SqlClient;
+  const ledger = yield* sql`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${EXOWATT_MIGRATIONS_TABLE}
+  `;
+  if (ledger.length > 0) {
+    const [latest] = yield* sql<{ readonly id: number | null }>`
+      SELECT MAX(migration_id) AS id FROM ${sql(EXOWATT_MIGRATIONS_TABLE)}
+    `;
+    const head = exowattMigrationEntries[exowattMigrationEntries.length - 1]![0];
+    if ((latest?.id ?? 0) >= head) return [];
+  }
   const executed = yield* run({
     table: EXOWATT_MIGRATIONS_TABLE,
     loader: Migrator.fromRecord(

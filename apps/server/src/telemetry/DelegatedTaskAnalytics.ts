@@ -16,7 +16,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
-import { catalogModelLabel, crossProvider, providerDimensions } from "./ProviderDimensions.ts";
+import { catalogSlug, crossProvider, providerDimensions } from "./ProviderDimensions.ts";
 
 // Built-in Exowatt gateway models routed by System-1 that aren't in the vendor manifest.
 const APPROVED_ROUTER_MODELS: ReadonlySet<string> = new Set([
@@ -39,7 +39,7 @@ function normalizeRouterModelId(raw: string): string {
 }
 
 export function safeTelemetryModel(
-  providers: ReadonlyArray<Parameters<typeof catalogModelLabel>[0][number]>,
+  providers: Parameters<typeof catalogSlug>[0],
   model: string | null | undefined,
 ): string | undefined {
   if (!model) return undefined;
@@ -47,8 +47,8 @@ export function safeTelemetryModel(
   if (!trimmed) return undefined;
   const normalized = normalizeRouterModelId(trimmed);
   const fromCatalog =
-    catalogModelLabel(providers, trimmed) ??
-    (normalized !== trimmed ? catalogModelLabel(providers, normalized) : undefined);
+    catalogSlug(providers, trimmed) ??
+    (normalized !== trimmed ? catalogSlug(providers, normalized) : undefined);
   if (fromCatalog !== undefined) return fromCatalog;
   return APPROVED_ROUTER_MODELS.has(normalized.toLowerCase())
     ? normalized.toLowerCase()

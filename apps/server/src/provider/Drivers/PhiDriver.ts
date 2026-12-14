@@ -27,6 +27,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import type { ProviderCompatibilityLookup } from "@t3tools/provider-core/server/compatibility";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
 import {
@@ -79,6 +80,12 @@ import {
 
 const decodePhiSettings = Schema.decodeSync(PhiSettings);
 const DRIVER_KIND = ProviderDriverKind.make("phi");
+
+// The shared Pi helpers pass "pi", but Phi has its own supported versions.
+export const phiCompatibility =
+  (lookup: ProviderCompatibilityLookup): ProviderCompatibilityLookup =>
+  (_, version) =>
+    lookup(DRIVER_KIND, version);
 
 export const PHI_PROVIDER_FLAVOR: PiProviderFlavor = {
   label: "Phi",
@@ -543,7 +550,8 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
     );
     // exowatt: prompt-suggestion calls skip AGENTS.md, skills, memory and thinking: measured
     // ~1.3k prompt tokens and ~1.5 s on Haiku, against ~12k tokens and ~13 s without.
-    const textGeneration = yield* makePiTextGeneration(effectiveConfig, processEnv, [
+    const compatibility = phiCompatibility(host.compatibility);
+    const textGeneration = yield* makePiTextGeneration(effectiveConfig, processEnv, compatibility, [
       "--no-context-files",
       "--no-skills",
       "--no-memory",
@@ -551,7 +559,13 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       "off",
     ]);
 
-    const checkProvider = checkPiProviderStatus(effectiveConfig, processEnv, cwd, flavor).pipe(
+    const checkProvider = checkPiProviderStatus(
+      effectiveConfig,
+      processEnv,
+      cwd,
+      compatibility,
+      flavor,
+    ).pipe(
       Effect.map((snapshot) => stampIdentity(withPhiRecommendation(snapshot))),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );

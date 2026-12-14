@@ -74,6 +74,7 @@ describe("SSH health-check preference", () => {
       resolveHost: () => Effect.die("Unexpected SSH host resolution"),
       disconnectEnvironment: () => Effect.void,
       closeAllTunnels: Effect.void,
+      finishTunnelClaim: () => Effect.void,
       ensureEnvironment: (target, options) =>
         Effect.sync(() => {
           timeouts.push(options?.probeTimeoutMs);

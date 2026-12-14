@@ -66,6 +66,9 @@ const fakeSpawner = (runs: ReadonlyArray<FakeRun>, onSpawn?: Deferred.Deferred<v
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: hang ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(run.code)),
+        exitStatus: hang
+          ? Effect.never
+          : Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(run.code) }),
         isRunning: Effect.succeed(hang),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),

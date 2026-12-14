@@ -12,28 +12,22 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 
-export const layer = Layer.merge(
-  Layer.mock(GitWorkflow.GitWorkflowService)({
-    pruneWorktrees: () => Effect.void,
-    createWorktree: () => Effect.succeed({} as never),
-    invalidateLocalStatus: () => Effect.void,
-    // Replay fixtures use a freshly committed Git workspace. An unimplemented
-    // Layer.mock method never completes and would strand worktree-bound runs.
-    localStatus: () =>
-      Effect.succeed({ isRepo: true, refName: "main", hasWorkingTreeChanges: false } as never),
-  }),
-  Layer.mock(ProjectService.ProjectService)({
-    getById: () => Effect.succeedNone,
-  }),
-);
+// No project in these tests tracks a repository, so no thread works in a task folder.
+export const layerNoTaskFolders = Layer.mock(TaskFolders.TaskFolders)({
+  plan: () => Effect.succeed(null),
+  find: () => Effect.succeed(null),
+});
 
 // Keep repository detection, branch selection and worktree creation on the real Git path.
 export const layerRealGit = GitWorkflow.layer.pipe(
@@ -41,7 +35,7 @@ export const layerRealGit = GitWorkflow.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-        resolveLink: () => undefined,
+        resolveLink: () => Effect.undefined,
         resolve: ({ cwd }) =>
           Effect.fail(
             new SourceControlProviderError({
@@ -57,6 +51,7 @@ export const layerRealGit = GitWorkflow.layer.pipe(
       Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
       Layer.mock(ProjectStore.ProjectStoreV2)({}),
+      Layer.mock(PullRequestService.PullRequestService)({}),
       ServerSettings.layerTest(),
     ),
   ),
@@ -65,4 +60,32 @@ export const layerRealGit = GitWorkflow.layer.pipe(
   Layer.provideMerge(VcsProcess.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-recreate-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+// exowatt: the safe worktree-resume check reads (and may reattach) the thread's checkout through
+// real Git, so a worktree reports its actual branch. Creating and pruning worktrees stay stubbed.
+const layerResumeGitWorkflow = Layer.unwrap(
+  Effect.map(GitWorkflow.GitWorkflowService, (git) =>
+    Layer.mock(GitWorkflow.GitWorkflowService)({
+      pruneWorktrees: () => Effect.void,
+      createWorktree: () => Effect.succeed({} as never),
+      invalidateLocalStatus: git.invalidateLocalStatus,
+      localStatus: git.localStatus,
+      listLocalBranchNames: git.listLocalBranchNames,
+      resolveCommit: git.resolveCommit,
+      reattachDetachedHead: git.reattachDetachedHead,
+    }),
+  ),
+).pipe(Layer.provide(layerRealGit));
+
+export const layer = Layer.mergeAll(
+  BackgroundCompactionService.layer,
+  Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
+    runForThread: () => Effect.succeed({ status: "no-script" }),
+  }),
+  layerNoTaskFolders,
+  layerResumeGitWorkflow,
+  Layer.mock(ProjectService.ProjectService)({
+    getById: () => Effect.succeedNone,
+  }),
 );

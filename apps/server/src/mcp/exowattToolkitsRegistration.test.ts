@@ -67,11 +67,25 @@ import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
+import * as FeedbackStore from "../feedback/FeedbackStore.ts";
+import * as GitManager from "../git/GitManager.ts";
+import * as IssueService from "../issue/IssueService.ts";
+import * as McpSignIn from "../mcpApps/McpSignIn.ts";
+import * as MilestoneHub from "../milestones/MilestoneHub.ts";
+import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
+import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
+import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
+import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
+import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
+import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as Workflows from "../workflows/Workflows.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 
 const layerStubServices = Layer.mergeAll(
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
-  Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+  Layer.mock(ProjectionStore.ProjectionStoreV2)({ getThreadShell: () => Effect.succeed(null) }),
   Layer.mock(DeviceService.DeviceService)({}),
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
@@ -119,6 +133,20 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(PeerLinks.PeerLinks)({}),
   Layer.mock(RemoteDelegation.RemoteDelegation)({}),
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
+  Layer.mock(FeedbackStore.FeedbackStore)({}),
+  Layer.mock(GitManager.GitManager)({}),
+  Layer.mock(HandoffImport.HandoffImport)({}),
+  Layer.mock(HostResources.HostResources)({}),
+  Layer.mock(IssueService.IssueService)({}),
+  Layer.mock(McpSignIn.McpSignIn)({}),
+  Layer.mock(MilestoneHub.MilestoneHub)({}),
+  Layer.mock(TaskFolders.TaskFolders)({}),
+  Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+  Layer.mock(ThreadImportService.ThreadImportService)({}),
+  Layer.mock(ThreadIssueService.ThreadIssueService)({}),
+  ThreadViewers.layer,
+  Layer.mock(Workflows.Workflows)({}),
+  Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
   DocumentText.layer.pipe(Layer.provide(NodeServices.layer)),
   McpProviderSessions.layer,
 );

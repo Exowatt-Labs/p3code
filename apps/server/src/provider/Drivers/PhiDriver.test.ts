@@ -14,10 +14,13 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkPiProviderStatus } from "@t3tools/provider-pi/server";
+import { BUNDLED_MODEL_MANIFEST } from "../ModelManifest.ts";
+import { resolveProviderCompatibility } from "../providerCompatibility.ts";
 import {
   allowedPhiSelection,
   filterPhiModels,
   PHI_PROVIDER_FLAVOR,
+  phiCompatibility,
   phiModelLimitKey,
   clampPhiThinkingLevel,
   phiDefaultEffortSelection,
@@ -37,6 +40,10 @@ function phiProbeSpawner(version: string) {
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(900_000_002),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(versionProbe ? 0 : 1)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(versionProbe ? 0 : 1),
+        }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -54,11 +61,27 @@ function phiProbeSpawner(version: string) {
 const settings = { enabled: true, binaryPath: "phi", launchArgs: "", customModels: [] } as const;
 
 const probe = (version: string) =>
-  checkPiProviderStatus(settings, {}, undefined, PHI_PROVIDER_FLAVOR).pipe(
-    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, phiProbeSpawner(version)),
-  );
+  checkPiProviderStatus(
+    settings,
+    {},
+    undefined,
+    phiCompatibility((driver, detected) =>
+      Effect.succeed(
+        resolveProviderCompatibility(BUNDLED_MODEL_MANIFEST.compatibility, driver, detected),
+      ),
+    ),
+    PHI_PROVIDER_FLAVOR,
+  ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, phiProbeSpawner(version)));
 
 describe("PhiDriver probe", () => {
+  it.effect("accepts the Phi minimum even when Pi requires a newer release", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* probe("0.83.0");
+      assert.equal(snapshot.status, "ready");
+      assert.equal(snapshot.version, "0.83.0");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("accepts an Exowatt build of the minimum release", () =>
     Effect.gen(function* () {
       const snapshot = yield* probe("0.83.0-exo.56");
@@ -373,7 +396,7 @@ describe("Phi model policy", () => {
 
   it.effect("filters the models a probe found", () =>
     Effect.gen(function* () {
-      const snapshot = yield* checkPiProviderStatus(settings, {}, undefined, {
+      const snapshot = yield* checkPiProviderStatus(settings, {}, undefined, undefined, {
         ...PHI_PROVIDER_FLAVOR,
         selectModels: (models, context) => filterPhiModels(models, policy, context.activeModel),
       }).pipe(

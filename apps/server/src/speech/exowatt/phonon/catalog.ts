@@ -111,6 +111,7 @@ export const makeExowattSpeechCatalog = Effect.gen(function* () {
       modelPath: string,
       signal: AbortSignal,
       acceleration: string,
+      vadPath?: string,
     ): Promise<LoadedSpeechModel> =>
       // Phonon-2 has one backend; SpeechService's auto-to-CPU retry restarts its helper instead.
       definition.engine === "phonon-coreml" && helperPath
@@ -119,7 +120,7 @@ export const makeExowattSpeechCatalog = Effect.gen(function* () {
             signal,
             startHelper: startPhononHelper(helperPath),
           }).then(markPhononSpeechModel)
-        : loadNativeSpeechModel(modelPath, signal, undefined, acceleration),
+        : loadNativeSpeechModel(modelPath, signal, undefined, acceleration, vadPath),
     /**
      * The settings default is upstream's Parakeet id, so it cannot tell "never chosen" from
      * "chose Parakeet". Where Phonon-2 runs, an uninstalled Parakeet default means never chosen

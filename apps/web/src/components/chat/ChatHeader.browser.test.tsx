@@ -18,7 +18,7 @@ vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) 
     }) as never,
 }));
 vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
-  useThreadActionMenu: () => ({ openMenu, closeMenu: () => {} }),
+  useThreadActionMenu: () => ({ openMenu, closeMenu: () => {}, readMenu: () => null }),
 }));
 
 import { render, stubGlobal } from "../../../test/render";
@@ -55,10 +55,20 @@ it.each(["blur", "Enter"] as const)(
 
     persisted.title = "Fix login redirect";
     await screen.rerender(header(persisted.title));
+    openMenu.mockClear();
+    const outside = screen.getByText("Outside rename");
     if (finish === "Enter") await userEvent.keyboard("{Enter}");
-    else await screen.getByText("Outside rename").click();
+    else await outside.click();
 
     await expect.element(input).not.toBeInTheDocument();
+    await expect
+      .element(
+        finish === "Enter"
+          ? screen.getByRole("button", { name: "Thread actions for Fix login redirect" })
+          : outside,
+      )
+      .toHaveFocus();
+    expect(openMenu).not.toHaveBeenCalled();
     expect(persisted.title).toBe("Fix login redirect");
 
     await screen.rerender(header(persisted.title));
@@ -70,6 +80,9 @@ it.each(["blur", "Enter"] as const)(
     await expect
       .element(screen.getByRole("textbox", { name: "Thread title" }))
       .not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Thread actions for Another concurrent title" }))
+      .toHaveFocus();
     expect(persisted.title).toBe("My edited title");
   },
 );
@@ -112,4 +125,7 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   await expect.element(input).not.toBeInTheDocument();
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).toEqual([true]);
+  await expect
+    .element(screen.getByRole("button", { name: "Thread actions for New thread" }))
+    .toHaveFocus();
 });

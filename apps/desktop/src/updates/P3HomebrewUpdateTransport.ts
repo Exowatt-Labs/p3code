@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - detached process execution and pre-service executable probes form the native updater boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Detached process execution and pre-service executable probes form the native updater boundary.
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

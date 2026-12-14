@@ -114,7 +114,10 @@ const outputs = {
   server: server ? "true" : "false",
   web: web ? "true" : "false",
   others: others.length > 0 ? "true" : "false",
-  typecheck_filters: filters(affected),
+  typecheck_projects: affected
+    .map((name) => `${packages.get(name).dir}/tsconfig.json`)
+    .filter((file) => NodeFS.existsSync(file))
+    .join(" "),
   test_filters: filters(others),
   summary: all
     ? `root-level change: all ${affected.length} packages`

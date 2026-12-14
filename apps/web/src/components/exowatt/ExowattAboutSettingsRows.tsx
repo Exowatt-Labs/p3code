@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import { APP_GIT_SHA, APP_VERSION, IS_DEV_BUILD } from "../../branding";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { SettingsRow } from "../settings/settingsLayout";
 import { searchableSetting } from "../settings/settingsSearch";
 import { Button } from "../ui/button";
@@ -13,7 +13,7 @@ import { formatExowattVersionLabel } from "./ExowattVersionLabel";
 export function ExowattAboutSettingsRows() {
   const version = formatExowattVersionLabel(APP_VERSION, IS_DEV_BUILD, APP_GIT_SHA);
   const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: "P3 Code version information",
+    target: namedClipboardTarget("P3 Code version information"),
     timeout: 1_200,
   });
   const logs = useExowattOpenLogs();

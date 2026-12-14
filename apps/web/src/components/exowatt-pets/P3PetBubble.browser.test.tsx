@@ -58,12 +58,24 @@ it("never stays open under a resting pointer: hovering restarts the count once",
   p3PetBubbles.push(bubble("Tyr", "finished"));
   const button = page.getByTestId("p3-pet-bubble");
   await expect.element(button).toBeInTheDocument();
-  vi.advanceTimersByTime(P3_PET_BUBBLE_MS.finished - 1);
+  const ms = P3_PET_BUBBLE_MS.finished;
+  const advanceTo = (time: number) => vi.advanceTimersByTime(Math.max(0, time - Date.now()));
+  const shownAt = Date.now();
+  // Vitest advances fake timers while a userEvent action runs, so each hover is bracketed by clock reads.
+  advanceTo(shownAt + ms / 2);
+  const firstHoverFrom = Date.now();
   await userEvent.hover(button);
-  vi.advanceTimersByTime(P3_PET_BUBBLE_MS.finished - 1);
-  await expect.element(button).toBeInTheDocument();
+  const firstHoverTo = Date.now();
   await userEvent.unhover(button);
+  advanceTo(firstHoverTo + ms / 4);
   await userEvent.hover(button);
-  vi.advanceTimersByTime(1);
+  // Past the first count, inside the restarted one.
+  advanceTo(firstHoverFrom + ms - 1);
+  expect(p3PetBubbles.snapshot()).toHaveLength(1);
+  await expect.element(button).toBeInTheDocument();
+  // The restarted count is over; a second restart would still hold it for at least ms / 4.
+  advanceTo(firstHoverTo + ms);
+  // Read at once: expect.element's polling also advances fake timers.
+  expect(p3PetBubbles.snapshot()).toEqual([]);
   await expect.element(button).not.toBeInTheDocument();
 });

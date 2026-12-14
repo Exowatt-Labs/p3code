@@ -1,7 +1,19 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  EventId,
+  NodeId,
+  ORCHESTRATION_V2_WS_METHODS,
+  RuntimeRequestId,
+  TurnItemId,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadStreamItem,
+} from "@t3tools/contracts";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -16,11 +28,11 @@ import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
-  emitThreadEvent,
+  answerRpc,
   installFakeEnvironment,
   threadWithHistory,
-  threadWithQuestion,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 
@@ -39,6 +51,132 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
+/** The pending question `threadWithHistory(name, 1)`'s agent asks, as its turn item and request. */
+function questionFor(thread: FakeThread, question: string) {
+  const answer = thread.items.at(-1)!;
+  const requestId = RuntimeRequestId.make(`${thread.id}-request`);
+  return {
+    question: {
+      ...answer,
+      id: TurnItemId.make(`${thread.id}-question`),
+      ordinal: answer.ordinal + 1,
+      type: "user_input_request",
+      requestId,
+      responseMode: "message",
+      questions: [
+        {
+          id: "choice",
+          header: "Choice",
+          question,
+          required: true,
+          allowCustomAnswer: false,
+          options: [{ label: "Continue", value: "continue", description: "Resume work" }],
+        },
+      ],
+    } as OrchestrationV2ThreadProjection["turnItems"][number],
+    request: {
+      id: requestId,
+      nodeId: NodeId.make(`${thread.id}-node`),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type: "message" },
+      createdAt: answer.updatedAt,
+      resolvedAt: null,
+    } as OrchestrationV2ThreadProjection["runtimeRequests"][number],
+  };
+}
+
+type ThreadEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>["event"];
+
+/**
+ * Serves `thread`'s subscription from a queue the test can push domain events into, since the
+ * fake environment's own thread subscriptions take no events.
+ */
+function liveThread(thread: FakeThread) {
+  const at = thread.runs[0]!.requestedAt;
+  const shell = {
+    id: thread.id,
+    projectId: PROJECT_ID,
+    title: thread.title,
+    providerInstanceId: thread.modelSelection!.instanceId,
+    modelSelection: thread.modelSelection!,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: "main",
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: thread.id, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "web",
+    createdAt: at,
+    updatedAt: at,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: at,
+    deletedAt: null,
+  } as const;
+  const projection = {
+    thread: shell,
+    runs: [...thread.runs],
+    attempts: [],
+    nodes: [],
+    subagents: [],
+    providerSessions: [],
+    providerThreads: [],
+    providerTurns: [],
+    runtimeRequests: [],
+    messages: [],
+    plans: [],
+    turnItems: [...thread.items],
+    checkpointScopes: [],
+    checkpoints: [],
+    contextHandoffs: [],
+    contextTransfers: [],
+    visibleTurnItems: thread.items.map((item, position) => ({
+      position,
+      visibility: "local",
+      sourceThreadId: thread.id,
+      sourceItemId: item.id,
+      item,
+    })),
+    updatedAt: at,
+  } satisfies OrchestrationV2ThreadProjection;
+  // Well past the fake's own shell sequence, so the app takes every event as new.
+  let sequence = 10_000;
+  const queue = Effect.runSync(Queue.unbounded<OrchestrationV2ThreadStreamItem>());
+  const rpc = answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribeThread, () =>
+    Stream.concat(
+      Stream.make<ReadonlyArray<OrchestrationV2ThreadStreamItem>>(
+        { kind: "snapshot", snapshotSequence: sequence, projection },
+        { kind: "synchronized" },
+      ),
+      Stream.fromQueue(queue),
+    ),
+  );
+  return {
+    emit: async (event: Pick<ThreadEvent, "type" | "payload">) => {
+      sequence += 1;
+      await Effect.runPromise(
+        Queue.offer(queue, {
+          kind: "event",
+          sequence,
+          event: {
+            ...event,
+            id: EventId.make(`event-${sequence}`),
+            threadId: thread.id,
+            occurredAt: at,
+          },
+        } as OrchestrationV2ThreadStreamItem),
+      );
+    },
+    [Symbol.dispose]: () => rpc[Symbol.dispose](),
+  };
+}
+
 const isSlim = () =>
   document.querySelector("[data-chat-composer-surface]")?.hasAttribute("data-composer-slim");
 // The card is a full pill while slim and a 24px rounded card once it grows.
@@ -55,11 +193,9 @@ const cardRadius = () =>
 it("the composer stays one slim row until a longer prompt, a narrow pane or a question needs the room", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("thread-slim-composer", 1);
-  const asking = threadWithQuestion("thread-slim-composer", "Which file should change?");
-  const [request] = asking.runtimeRequests ?? [];
-  const question = asking.items.at(-1);
-  if (!request || !question) throw new Error("threadWithQuestion has no question");
+  const { question, request } = questionFor(thread, "Which file should change?");
   using _environment = installFakeEnvironment([thread]);
+  using live = liveThread(thread);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -91,8 +227,8 @@ it("the composer stays one slim row until a longer prompt, a narrow pane or a qu
   await vi.waitFor(() => expect(isSlim()).toBe(true));
 
   // A question's answer takes the full composer.
-  await emitThreadEvent(thread.id, { type: "turn-item.updated", payload: question });
-  await emitThreadEvent(thread.id, { type: "runtime-request.updated", payload: request });
+  await live.emit({ type: "turn-item.updated", payload: question });
+  await live.emit({ type: "runtime-request.updated", payload: request });
   await expect.element(page.getByText("Which file should change?")).toBeVisible();
   await vi.waitFor(() => expect(isSlim()).toBe(false));
   expect(cardRadius()).toBe("24px");
@@ -246,11 +382,9 @@ async function cardHeightAnimations(run: () => Promise<void>) {
 it("the pill grows into the card in one 240ms animation, and at once with reduced motion", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("thread-slim-motion", 1);
-  const asking = threadWithQuestion("thread-slim-motion", "Which file should change?");
-  const [request] = asking.runtimeRequests ?? [];
-  const question = asking.items.at(-1);
-  if (!request || !question) throw new Error("threadWithQuestion has no question");
+  const { question, request } = questionFor(thread, "Which file should change?");
   using _environment = installFakeEnvironment([thread]);
+  using live = liveThread(thread);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -321,8 +455,8 @@ it("the pill grows into the card in one 240ms animation, and at once with reduce
   document.addEventListener("transitionrun", onTransition);
   try {
     const arrival = await cardHeightAnimations(async () => {
-      await emitThreadEvent(thread.id, { type: "turn-item.updated", payload: question });
-      await emitThreadEvent(thread.id, { type: "runtime-request.updated", payload: request });
+      await live.emit({ type: "turn-item.updated", payload: question });
+      await live.emit({ type: "runtime-request.updated", payload: request });
       await expect.element(page.getByText("Which file should change?")).toBeVisible();
     });
     expect(arrival).toEqual([240]);

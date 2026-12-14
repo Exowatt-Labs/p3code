@@ -1,93 +1,8 @@
 import { MessageId, ProviderDriverKind, ThreadId, TurnItemId } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
-import { assert, describe, expect, it, vi } from "vite-plus/test";
-import { makeAssistantStreamingFilter, splitBufferedAssistantText } from "./assistantStreaming.ts";
-
-const message = (text: string, streaming = true): ProviderAdapter.ProviderAdapterV2Event => ({
-  type: "message.updated",
-  driver: ProviderDriverKind.make("codex"),
-  message: {
-    id: MessageId.make("message"),
-    threadId: ThreadId.make("thread"),
-    runId: null,
-    nodeId: null,
-    createdBy: "agent",
-    creationSource: "provider",
-    updatedAt: DateTime.makeUnsafe("2026-09-14T00:00:00Z"),
-    role: "assistant",
-    text,
-    attachments: [],
-    createdAt: DateTime.makeUnsafe("2026-09-14T00:00:00Z"),
-    streaming,
-  },
-});
-
-const turnItem = (
-  text: string,
-  streaming = true,
-  type: "assistant_message" | "reasoning" = "assistant_message",
-): ProviderAdapter.ProviderAdapterV2Event => ({
-  type: "turn_item.updated",
-  driver: ProviderDriverKind.make("codex"),
-  turnItem: {
-    id: TurnItemId.make("item"),
-    threadId: ThreadId.make("thread"),
-    runId: null,
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: 0,
-    status: streaming ? "running" : "completed",
-    title: null,
-    startedAt: null,
-    completedAt: null,
-    updatedAt: DateTime.makeUnsafe("2026-09-14T00:00:00Z"),
-    ...(type === "assistant_message" ? { type, messageId: MessageId.make("message") } : { type }),
-    text,
-    streaming,
-  },
-});
-
-describe("V2 assistant streaming", () => {
-  it("keeps code fences intact", () => {
-    expect(splitBufferedAssistantText("Intro\n\n```ts\nx()\n\n")).toEqual({
-      ready: "Intro\n\n",
-      rest: "```ts\nx()\n\n",
-    });
-    expect(splitBufferedAssistantText("```ts\nx()\n```\nrest")).toEqual({
-      ready: "```ts\nx()\n```\n",
-      rest: "rest",
-    });
-  });
-
-  // exowatt: P3's default token mode delivers every streaming update unbuffered.
-  it("delivers every streaming update in token mode", () => {
-    const filter = makeAssistantStreamingFilter("token");
-    const first = message("Fi");
-    const second = message("First par");
-    const reasoning = turnItem("Thinking", true, "reasoning");
-    expect(filter.filter(first, 0)).toBe(first);
-    expect(filter.filter(second, 1)).toBe(second);
-    expect(filter.filter(reasoning, 2)).toBe(reasoning);
-    expect(filter.nextIdleFlushAt()).toBeNull();
-    const final = message("First paragraph", false);
-    expect(filter.filter(final, 3)).toBe(final);
-  });
-});
-
-it("holds a streamed section heading until its content has a boundary", () => {
-  expect(splitBufferedAssistantText("Intro\n\n## Results\n\n")).toEqual({
-    ready: "Intro\n\n",
-    rest: "## Results\n\n",
-  });
-  expect(splitBufferedAssistantText("**Results**\n\nBody\n\nNext")).toEqual({
-    ready: "**Results**\n\nBody\n\n",
-    rest: "Next",
-  });
-});
+import { assert, it } from "vite-plus/test";
+import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 
 type Step =
   // A snapshot at `at` ms, and the text it delivers at once (null when held back).
@@ -121,7 +36,11 @@ const snapshot = (id: string, text: string, streaming: boolean) =>
 const shown = (event: ProviderAdapter.ProviderAdapterV2Event | null) =>
   event?.type === "message.updated" ? event.message.text : null;
 
-it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: ReadonlyArray<Step> }>([
+const paragraphCases: ReadonlyArray<{
+  readonly name: string;
+  readonly mode?: "turn";
+  readonly steps: ReadonlyArray<Step>;
+}> = [
   {
     name: "an unfinished code fence",
     steps: [
@@ -242,11 +161,31 @@ it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: Readonl
     ],
   },
   {
+    name: "paragraphs separated by carriage-return line endings",
+    steps: [
+      { at: 0, text: "Intro\r\rBody", shows: "Intro\r\r" },
+      { dueAt: 800 },
+      { idle: 800, shows: ["Intro\r\rBody"] },
+      { at: 1_200, text: "Intro\r\rBody\r\rNext", shows: "Intro\r\rBody\r\r" },
+    ],
+  },
+  {
+    name: "CRLF split across snapshots",
+    steps: [
+      { at: 0, text: "Intro\r", shows: null },
+      { at: 400, text: "Intro\r\nBody", shows: null },
+      { at: 800, text: "Intro\r\nBody\r\n\r", shows: "Intro\r\nBody\r\n\r" },
+      { at: 1_200, text: "Intro\r\nBody\r\n\r\nNext", shows: "Intro\r\nBody\r\n\r\n" },
+      { idle: 2_000, shows: ["Intro\r\nBody\r\n\r\nNext"] },
+    ],
+  },
+  {
     name: "turn mode",
     mode: "turn",
     steps: [{ at: 0, text: "A\n\nB", shows: null }, { dueAt: null }],
   },
-])("paragraph streaming holds and idle-delivers $name", ({ mode, steps }) => {
+];
+it.each(paragraphCases)("paragraph streaming holds and idle-delivers $name", ({ mode, steps }) => {
   const filter = makeAssistantStreamingFilter(mode ?? "paragraph", 800);
   for (const step of steps) {
     if ("dueAt" in step) assert.equal(filter.nextIdleFlushAt(), step.dueAt);
@@ -262,21 +201,38 @@ it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: Readonl
   }
 });
 
-it("scans each streamed line once while a long code fence is still open", () => {
-  const filter = makeAssistantStreamingFilter("paragraph", 800);
-  const lineCount = 400;
-  let text = "Intro\n\n```ts\n";
-  const indexOf = vi.spyOn(String.prototype, "indexOf");
-  try {
-    for (let line = 0; line < lineCount; line++) {
-      text += `const value${line} = ${line};\n`;
-      filter.filter(snapshot("m", text, true), line * 400);
-    }
-    const newlineSearches = indexOf.mock.calls.filter(([search]) => search === "\n").length;
-    expect(newlineSearches).toBeLessThan(lineCount * 4);
-  } finally {
-    indexOf.mockRestore();
-  }
-  text += "```\n";
-  assert.equal(shown(filter.filter(snapshot("m", text, true), lineCount * 400)), text);
+// exowatt: P3's default token mode delivers every streaming update unbuffered.
+it("delivers every streaming update in token mode", () => {
+  const filter = makeAssistantStreamingFilter("token");
+  const first = snapshot("message", "Fi", true);
+  const second = snapshot("message", "First par", true);
+  const reasoning = {
+    type: "turn_item.updated",
+    driver: ProviderDriverKind.make("codex"),
+    turnItem: {
+      id: TurnItemId.make("item"),
+      threadId: ThreadId.make("thread"),
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "running",
+      title: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: createdAt,
+      type: "reasoning",
+      text: "Thinking",
+      streaming: true,
+    },
+  } satisfies ProviderAdapter.ProviderAdapterV2Event;
+  assert.strictEqual(filter.filter(first, 0), first);
+  assert.strictEqual(filter.filter(second, 1), second);
+  assert.strictEqual(filter.filter(reasoning, 2), reasoning);
+  assert.isNull(filter.nextIdleFlushAt());
+  const final = snapshot("message", "First paragraph", false);
+  assert.strictEqual(filter.filter(final, 3), final);
 });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { observeResize } from "../../lib/observeResize";
 
@@ -78,6 +78,7 @@ export function useComposerMultilinePrompt(): readonly [
 ] {
   const [isMultiline, setIsMultiline] = useState(false);
   const [isWide, setIsWide] = useState(false);
+  const measured = useRef<{ multiline: boolean; wide: boolean } | null>(null);
   const observeBody = (body: HTMLElement | null) => {
     if (!body) return;
     // Measuring reads layout, so one measurement per frame runs after all of the frame's DOM
@@ -88,7 +89,10 @@ export function useComposerMultilinePrompt(): readonly [
       frame = requestAnimationFrame(() => {
         frame = null;
         const next = measureComposerMultilinePrompt(body);
+        const previous = measured.current;
         if (next === null) return;
+        if (previous?.multiline === next.multiline && previous.wide === next.wide) return;
+        measured.current = next;
         // Commits a layout switch before this frame paints, so the slim pill never shows a prompt
         // wrapped onto a second line (and jumps a line taller) before it grows into the card.
         flushSync(() => {

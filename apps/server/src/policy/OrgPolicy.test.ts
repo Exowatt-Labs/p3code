@@ -193,7 +193,7 @@ it.effect("intersects with the machine policy, which keeps its own wording and p
     );
     assert.equal(
       disallowedDriverReason(effective.summary, cursor),
-      "Example Corp hasn't enabled Cursor in P3 Code. Ask a P3 Cloud admin.",
+      "Example Corp hasn't enabled Grok Build in P3 Code. Ask a P3 Cloud admin.",
     );
     // Pins still apply.
     const settings = effective.providers.applyLimits(DEFAULT_SERVER_SETTINGS);

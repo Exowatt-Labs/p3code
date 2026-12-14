@@ -1,6 +1,9 @@
+import { msg } from "gt-i18n";
+import { translatableDetail } from "../errors/translatable.ts";
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
   EXOWATT_P3_SETTINGS_VALUES_CAPABILITY,
+  HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
@@ -20,11 +23,15 @@ export function orchestrationProtocolCompatibilityError(
   return serverProtocolVersion > ORCHESTRATION_PROTOCOL_VERSION
     ? new ConnectionBlockedError({
         reason: "unsupported",
-        detail: `This client is not supported by this server. Update your app or use a compatible release to connect to ${descriptor.label}.`,
+        ...translatableDetail(
+          msg`This client is not supported by this server. Update your app or use a compatible release to connect to ${{ host: descriptor.label }}.`,
+        ),
       })
     : new ConnectionBlockedError({
         reason: "unsupported",
-        detail: `This client requires a newer server. Update T3 Code on ${descriptor.label} to connect.`,
+        ...translatableDetail(
+          msg`This client requires a newer server. Update T3 Code on ${{ host: descriptor.label }} to connect.`,
+        ),
         ...(canSelfUpdate(descriptor) ? { serverUpdateRequired: true } : {}),
       });
 }
@@ -43,7 +50,11 @@ export function appendOrchestrationProtocol(socketUrl: string): string {
   url.searchParams.set(
     CLIENT_CAPABILITIES_QUERY_PARAM,
     // exowatt: P3's clients read P3's settings values; the stock mobile app gets upstream's.
-    [SETTINGS_SECRET_REFERENCES_CAPABILITY, EXOWATT_P3_SETTINGS_VALUES_CAPABILITY].join(","),
+    [
+      SETTINGS_SECRET_REFERENCES_CAPABILITY,
+      HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+      EXOWATT_P3_SETTINGS_VALUES_CAPABILITY,
+    ].join(","),
   );
   return url.toString();
 }
