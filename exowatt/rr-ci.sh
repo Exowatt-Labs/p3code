@@ -55,7 +55,12 @@ if [ "$(id -u)" = 0 ]; then
     # The relay-state test expects jq 1.7's error on non-JSON input (bookworm has 1.6).
     release-smoke) from_trixie jq ;;
   esac
-  chown -R node:node .
+  # Hand the tree to `node`: every file outside node_modules, and every directory (node_modules
+  # included), so jobs can create, replace and delete files anywhere. Files inside node_modules
+  # stay root's (readable by all): a `chown -R .` over them made the container's overlayfs copy up
+  # each one, ~75 s of every pnpm step (3 steps of it on pr-check's critical path).
+  find . -name node_modules -prune -o -exec chown -h node:node {} +
+  find . -type d -exec chown node:node {} +
   exec setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash "$0" "$@"
 fi
 
