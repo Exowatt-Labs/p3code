@@ -10,7 +10,7 @@ We have over 500,000 users who love T3 Code. It's important we maintain the thin
 
 ### 1. Open at the core
 
-T3 Code is truly open. We share our roadmap, we share how we think about things, and of course we share all our code. A large number of our users run forks (our MIT license covers source code only, not T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md)). We work in the open, and should strive to stay that way.
+T3 Code is truly open. We share our roadmap, we share how we think about things, and of course we share all our code. A large number of T3 Code users run forks. T3 Code's upstream repository is MIT-licensed; this Exowatt distribution, P3 Code, is licensed under Apache-2.0, with the upstream MIT notice retained in [LICENSE-MIT](LICENSE-MIT). Neither license grants rights to T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md). We work in the open, and should strive to stay that way.
 
 ### 2. Performance without compromise
 
