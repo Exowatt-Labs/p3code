@@ -1,6 +1,6 @@
 # Trademark and Branding Policy
 
-The [MIT License](./LICENSE) in this repository applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, service marks, trade names, trade dress, or branding.
+P3 Code is licensed under the [Apache License, Version 2.0](./LICENSE). Portions derived from T3 Code retain the upstream MIT License, preserved in [LICENSE-MIT](./LICENSE-MIT). Neither license grants any rights to T3 Tools, Inc.'s trademarks, service marks, trade names, trade dress, or branding.
 
 ## Protected marks and brand assets
 
@@ -12,7 +12,7 @@ T3 Tools, Inc. owns the following marks and brand assets, whether registered or 
 
 ## Forks and derivative projects
 
-You are welcome to fork, modify, self-host, and redistribute the MIT-licensed source code under the terms of the [MIT License](./LICENSE). However, if you publish or distribute a fork, custom build, website, package, app store listing, or derivative project:
+You are welcome to fork, modify, self-host, and redistribute P3 Code under the [Apache License, Version 2.0](./LICENSE). Portions derived from T3 Code remain covered by the upstream MIT License in [LICENSE-MIT](./LICENSE-MIT). Neither license grants rights to T3 trademarks. However, if you publish or distribute a fork, custom build, website, package, app store listing, or derivative project:
 
 - **Use your own branding.** Remove and replace the T3 Code name, wordmark, logos, application icons, and other T3 branding with your own.
 - **Make it unmistakably clear that your project is unofficial.** You may not use the T3 Code name, wordmark, logo, or other branding in your own projects without being explicitly and prominently clear that your project is unofficial and is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
