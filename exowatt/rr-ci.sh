@@ -59,8 +59,11 @@ if [ "$(id -u)" = 0 ]; then
   # included), so jobs can create, replace and delete files anywhere. Files inside node_modules
   # stay root's (readable by all): a `chown -R .` over them made the container's overlayfs copy up
   # each one, ~75 s of every pnpm step (3 steps of it on pr-check's critical path).
-  find . -name node_modules -prune -o -exec chown -h node:node {} +
-  find . -type d -exec chown node:node {} +
+  # .repos/ (upstream reference checkouts: ~24.5k of the tree's ~35.7k files, 257 MB) is skipped for
+  # the same reason: no job reads or writes it (GitHub Actions never even checked it out), yet
+  # chowning it copied every file up, still 1.5-4 min before each pnpm step's job started.
+  find . -path ./.repos -prune -o -name node_modules -prune -o -exec chown -h node:node {} +
+  find . -path ./.repos -prune -o -type d -exec chown node:node {} +
   exec setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash "$0" "$@"
 fi
 
