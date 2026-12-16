@@ -35,7 +35,7 @@ It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, M
 - **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
 - **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
 - **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+- **Open.** P3 Code is licensed under Apache-2.0. Portions derived from T3 Code retain the upstream MIT terms in [LICENSE-MIT](./LICENSE-MIT). If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
 
 ## Install
 
@@ -108,11 +108,11 @@ We have limited review capacity. Small, focused fixes are the most likely to be 
 
 ## License
 
-The source code in this repository is licensed under the [MIT License](./LICENSE).
+P3 Code is licensed under the [Apache License, Version 2.0](./LICENSE). Portions derived from T3 Code remain subject to the upstream MIT License; see [LICENSE-MIT](./LICENSE-MIT).
 
 ## Trademarks and forks
 
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
+The upstream MIT license applies **only to the source code portions derived from T3 Code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
 
 If you fork, redistribute, or build on T3 Code's source code:
 

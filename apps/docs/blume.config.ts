@@ -45,7 +45,7 @@ export default defineConfig({
   },
   // Mirrors the t3.codes footer in apps/marketing/src/layouts/Layout.astro.
   footer: {
-    copyright: `© ${new Date().getFullYear()} T3 Tools Inc · MIT licensed`,
+    copyright: `© ${new Date().getFullYear()} Exowatt, Inc. · Apache-2.0 licensed`,
     links: [
       { label: "GitHub", href: "https://github.com/pingdotgg/t3code" },
       { label: "Discord", href: "https://discord.gg/jn4EGJjrvv" },

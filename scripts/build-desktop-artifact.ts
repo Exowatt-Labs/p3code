@@ -4318,7 +4318,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description: "P3 Code desktop build",
-    license: "MIT",
+    license: "Apache-2.0",
     // Required by the .deb control file.
     homepage: "https://github.com/Exowatt-Labs/p3code",
     // electron-builder derives the macOS About copyright (NSHumanReadableCopyright) from this.
