@@ -44,6 +44,8 @@ const ignored = [
   /^\.devcontainer\//,
   /^packaging\//,
   /^LICENSE/,
+  // Upstream reference checkouts: no package, typecheck or test reads them (rr-ci.sh skips them).
+  /^\.repos\//,
 ];
 
 function listPackages() {

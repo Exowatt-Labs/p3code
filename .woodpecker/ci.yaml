@@ -14,7 +14,12 @@ concurrency:
   limit: 1
   group: p3code-ci
 when:
+  # A PR that only touches .repos/ (upstream reference checkouts no job reads; GitHub Actions never
+  # checked them out) skips this workflow instead of holding the shared slot for a full build.
   - event: pull_request
+    path:
+      exclude:
+        - ".repos/**"
   - event: push
     branch: exowatt/main
   - event: manual
