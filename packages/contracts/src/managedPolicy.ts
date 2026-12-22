@@ -65,7 +65,10 @@ export const ManagedPhiModelPicker = Schema.Struct({
       slug: TrimmedNonEmptyString,
       /** A short name without a version, such as `Opus`. */
       label: TrimmedNonEmptyString,
-      /** Whose logo it shows: `anthropic`, `openai`, or null (and any other value) for Phi's. */
+      /**
+       * Whose logo it shows, such as `anthropic` or `openai`; null (and any vendor the client
+       * has no logo for) reads the vendor from the slug, else shows Phi's.
+       */
       vendor: Schema.NullOr(Schema.String),
       /** Per tier, the effort the gateway gets; null when the model takes none. */
       efforts: Schema.NullOr(Schema.Record(Schema.String, Schema.String)),

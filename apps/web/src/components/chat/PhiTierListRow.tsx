@@ -8,27 +8,24 @@ import { Kbd } from "../ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { phiTierLabel, type PhiPickerModel } from "./phiSimplePicker";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { isModelVendor, modelVendor } from "./modelVendor";
+import { modelVendorIcon } from "./modelVendorIcons";
 
-// exowatt: a model's company logo is the mark of the provider P3 already draws for it.
-const VENDOR_ICONS = {
-  anthropic: { driverKind: ProviderDriverKind.make("claudeAgent"), name: "Anthropic" },
-  openai: { driverKind: ProviderDriverKind.make("codex"), name: "OpenAI" },
-} as const;
-const PHI_ICON = { driverKind: ProviderDriverKind.make("phi"), name: "Phi" };
-
-const vendorIcon = (vendor: string | null) =>
-  vendor === "anthropic" || vendor === "openai" ? VENDOR_ICONS[vendor] : PHI_ICON;
-
-/** The logo of the company behind a simple-picker model: Anthropic, OpenAI, else Phi's. */
+/**
+ * exowatt: the logo of the company behind a simple-picker model: the vendor the policy names,
+ * else the one its slug or label names, else Phi's.
+ */
 export const PhiVendorIcon = memo(function PhiVendorIcon(props: {
-  vendor: string | null;
+  model: Pick<PhiPickerModel, "slug" | "label" | "vendor">;
   className?: string;
 }) {
-  const icon = vendorIcon(props.vendor);
+  const { slug, label, vendor: policyVendor } = props.model;
+  const vendor = isModelVendor(policyVendor) ? policyVendor : modelVendor({ slug, name: label });
   return (
     <ProviderInstanceIcon
-      driverKind={icon.driverKind}
-      displayName={icon.name}
+      driverKind={ProviderDriverKind.make("phi")}
+      displayName="Phi"
+      icon={modelVendorIcon(vendor)}
       className="size-4"
       iconClassName={cn("size-4", props.className)}
     />
@@ -61,7 +58,7 @@ export const PhiTierListRow = memo(function PhiTierListRow(props: {
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
-      <PhiVendorIcon vendor={props.model.vendor} />
+      <PhiVendorIcon model={props.model} />
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
         <div className="min-w-0 truncate text-sm font-normal leading-snug">{props.model.label}</div>
         {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}

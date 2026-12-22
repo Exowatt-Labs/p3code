@@ -10,6 +10,8 @@ import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { modelPickerRowVendor } from "./modelVendor";
+import { modelVendorIcon } from "./modelVendorIcons";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const ModelListRow = memo(function ModelListRow(props: {
@@ -60,10 +62,13 @@ export const ModelListRow = memo(function ModelListRow(props: {
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
-      {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
+      {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line.
+          exowatt: a provider serving many vendors (Phi) shows the model's vendor instead; its
+          sub-provider label and the screen-reader text still name the provider. */}
       <ProviderInstanceIcon
         driverKind={props.driverKind}
         displayName={props.providerDisplayName}
+        icon={modelVendorIcon(modelPickerRowVendor(props.driverKind, model))}
         accentColor={props.providerAccentColor}
         acpRegistryAgentId={props.acpRegistryAgentId}
         acpRegistryIconUrl={props.acpRegistryIconUrl}
