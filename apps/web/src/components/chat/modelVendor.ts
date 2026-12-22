@@ -15,7 +15,8 @@ const family = (names: string) => new RegExp(`\\b(?:${names})(?![a-z])`, "i");
 
 const VENDOR_PATTERNS: ReadonlyArray<readonly [ModelVendor, RegExp]> = [
   ["anthropic", family("claude")],
-  ["openai", family("(?:chat)?gpt")],
+  // A compact version stays part of the name (`gpt4o`), so `gpt4all` is not GPT.
+  ["openai", /\b(?:chat)?gpt(?:\d+(?:\.\d+)?o?)?(?![a-z0-9])/i],
   // OpenAI's o-series, such as `o3` and `o4-mini`.
   ["openai", /\bo[1-9](?![a-z0-9])/i],
   ["google", family("gemini")],

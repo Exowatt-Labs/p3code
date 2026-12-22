@@ -9,6 +9,7 @@ describe("modelVendor", () => {
     ["amazon-bedrock/us.anthropic.claude-opus-4-1-20250805-v1:0", "anthropic"],
     ["openai/gpt-5-codex", "openai"],
     ["openai/gpt4o", "openai"],
+    ["openai/gpt4.1-mini", "openai"],
     ["openai/o4-mini", "openai"],
     ["google/gemini-2.5-pro", "google"],
     ["openrouter/deepseek/deepseek-chat-v3.1", "deepseek"],
@@ -39,6 +40,7 @@ describe("modelVendor", () => {
     expect(modelVendor({ slug: "acme/claudette", name: "Claudette" })).toBeNull();
     expect(modelVendor({ slug: "acme/llama-3-8b-gptq", name: "Llama 3 8B GPTQ" })).toBeNull();
     expect(modelVendor({ slug: "acme/o3x", name: "O3X" })).toBeNull();
+    expect(modelVendor({ slug: "acme/gpt4all-j", name: "GPT4All-J" })).toBeNull();
   });
 });
 
