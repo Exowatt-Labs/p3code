@@ -10,6 +10,8 @@ import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { modelPickerRowVendor } from "./modelVendor";
+import { modelVendorIcon } from "./modelVendorIcons";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const ModelListRow = memo(function ModelListRow(props: {
@@ -46,6 +48,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
     name: props.name,
     subProvider: props.subProvider,
   };
+  const vendorIcon = modelVendorIcon(modelPickerRowVendor(props.driverKind, model));
+  const providerLabel = props.subProvider ?? (vendorIcon ? props.providerDisplayName : undefined);
 
   const row = (
     <ComboboxItem
@@ -60,10 +64,13 @@ export const ModelListRow = memo(function ModelListRow(props: {
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
-      {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
+      {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line.
+          exowatt: a provider serving many vendors (Phi) shows the model's vendor instead; its
+          sub-provider label (else its own name) and the screen-reader text name the provider. */}
       <ProviderInstanceIcon
         driverKind={props.driverKind}
         displayName={props.providerDisplayName}
+        icon={vendorIcon}
         accentColor={props.providerAccentColor}
         acpRegistryAgentId={props.acpRegistryAgentId}
         acpRegistryIconUrl={props.acpRegistryIconUrl}
@@ -90,9 +97,9 @@ export const ModelListRow = memo(function ModelListRow(props: {
           <span className="sr-only">, {props.providerDisplayName}</span>
         </div>
         {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
-        {props.subProvider ? (
+        {providerLabel ? (
           <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
-            {props.subProvider}
+            {providerLabel}
           </span>
         ) : null}
         {props.showNewBadge ? (

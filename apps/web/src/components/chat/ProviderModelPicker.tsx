@@ -29,6 +29,8 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
 import { phiSimpleTriggerLabel, type PhiSimplePicker } from "./phiSimplePicker";
 import { PhiVendorIcon } from "./PhiTierListRow";
+import { modelPickerRowVendor } from "./modelVendor";
+import { modelVendorIcon } from "./modelVendorIcons";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
@@ -280,6 +282,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     return {
       ...selection,
       entry,
+      vendorIcon: entry
+        ? modelVendorIcon(
+            modelPickerRowVendor(entry.driverKind, model ?? { slug: selection.model }),
+          )
+        : null,
       label: model
         ? withUnavailable(getTriggerDisplayModelName(model, entry?.driverKind), model.isUnavailable)
         : selection.model,
@@ -469,6 +476,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       key={`${selection.instanceId}:${selection.model}`}
                       driverKind={selection.entry.driverKind}
                       displayName={selection.entry.displayName}
+                      icon={selection.vendorIcon}
                       accentColor={selection.entry.accentColor}
                       acpRegistryAgentId={selection.entry.acpRegistryAgentId}
                       acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
@@ -486,7 +494,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           ) : simpleTrigger && props.triggerLabel === undefined ? (
             <span data-chat-provider-model-picker-icon className="contents">
               <PhiVendorIcon
-                vendor={simpleTrigger.model.vendor}
+                model={simpleTrigger.model}
                 {...(props.activeProviderIconClassName
                   ? { className: props.activeProviderIconClassName }
                   : {})}
@@ -498,6 +506,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               <ProviderInstanceIcon
                 driverKind={activeEntry.driverKind}
                 displayName={activeEntry.displayName}
+                // Before the catalog loads, the button names the raw slug; its icon follows it.
+                icon={modelVendorIcon(
+                  modelPickerRowVendor(
+                    activeEntry.driverKind,
+                    selectedModel ?? { slug: props.model },
+                  ),
+                )}
                 accentColor={activeEntry.accentColor}
                 acpRegistryAgentId={activeEntry.acpRegistryAgentId}
                 acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
