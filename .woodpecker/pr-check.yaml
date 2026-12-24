@@ -9,6 +9,9 @@
 # VM, so they run in three waves (timeouts under load otherwise): typecheck + phi-floor + server 1-2,
 # then server 3-4 + package tests once wave 1 is done, then the web shards once every other step is
 # done, so the browser shards never share the engine with a heavy step; the browser-heavy steps use one test worker each. Job bodies: exowatt/rr-ci.sh.
+# No --dep-cache on the pnpm calls: this workspace's deps image (one 1.6 GB layer) never reaches the
+# registry (500 on pushes to exowatt/main, 403 for the read-only identity of PR runs), so every run
+# missed, then spent 1-4 min exporting it. The engine's own layer cache still reuses the install.
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
   tier: "0"
@@ -46,7 +49,7 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected any' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=2 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh typecheck'
   - name: phi-floor
     image: bash
@@ -79,7 +82,7 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected server' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 1'
   - name: test-server-2
     image: bash
@@ -91,7 +94,7 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected server' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 2'
   - name: test-server-3
     image: bash
@@ -106,7 +109,7 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected server' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 3'
   - name: test-server-4
     image: bash
@@ -121,7 +124,7 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected server' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 4'
   - name: test
     image: bash
@@ -136,7 +139,7 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected others' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh test'
   - name: test-web-1
     image: bash
@@ -152,7 +155,7 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected web' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 1'
   - name: test-web-2
     image: bash
@@ -168,7 +171,7 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected web' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 2'
   - name: test-web-3
     image: bash
@@ -184,5 +187,5 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected web' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 3'

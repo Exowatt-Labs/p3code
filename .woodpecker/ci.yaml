@@ -2,6 +2,9 @@
 # "CI" workflow: desktop build + built web client boot check, Rust crates, release smoke. Lint
 # (knip + vp check) runs only on a manual pipeline with variable LINT=1, as before. Not a
 # required check (pr-check.yaml is). Job bodies: exowatt/rr-ci.sh.
+# No --dep-cache on the pnpm calls: this workspace's deps image (one 1.6 GB layer) never reaches the
+# registry (500 on pushes to exowatt/main, 403 for the read-only identity of PR runs), so every run
+# missed, then spent 1-4 min exporting it. The engine's own layer cache still reuses the install.
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
   tier: "0"
@@ -42,7 +45,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=2
         --run='bash exowatt/rr-ci.sh build'
   - name: rust
     image: bash
@@ -63,7 +66,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=2
         --run='bash exowatt/rr-ci.sh release-smoke'
   - name: lint
     image: bash
@@ -75,5 +78,5 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**,apps/web/deps/**' --npm-registry=https://npm.dev.exowatt.com/ --test-workers=2
         --run='bash exowatt/rr-ci.sh lint'
