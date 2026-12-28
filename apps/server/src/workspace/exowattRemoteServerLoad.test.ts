@@ -31,8 +31,17 @@ type PackageManifest = {
   readonly dependencies: Record<string, string>;
 };
 
-function run(command: string, args: ReadonlyArray<string>, cwd: string): void {
-  NodeChildProcess.execFileSync(command, args, { cwd, stdio: "inherit" });
+function run(
+  command: string,
+  args: ReadonlyArray<string>,
+  cwd: string,
+  env: Readonly<Record<string, string>> = {},
+): void {
+  NodeChildProcess.execFileSync(command, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdio: "inherit",
+  });
 }
 
 function writeSmokePackageJson(installRoot: string): void {
@@ -83,6 +92,8 @@ it.effect(
 
         // npm, rather than pnpm, is intentional: the remote SSH installer uses npm
         // and therefore never applies this repository's pnpm patchedDependencies.
+        // onnxruntime-node ships its CPU libraries; its install script only downloads CUDA
+        // providers, which nothing here loads (pnpm-workspace.yaml's allowBuilds skips it too).
         run(
           "npm",
           [
@@ -95,6 +106,7 @@ it.effect(
             staged.archivePath,
           ],
           repoRoot,
+          { ONNXRUNTIME_NODE_INSTALL: "skip" },
         );
 
         const installedEntry = NodePath.join(installRoot, "node_modules/t3/dist/bin.mjs");

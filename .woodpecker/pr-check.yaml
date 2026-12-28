@@ -6,8 +6,9 @@
 # install), whether the PR's files (CI_PIPELINE_FILES) reach its packages, and runs its pnpm call
 # only if they do or that check fails. The Phi floor and fork-features (exowatt/fork-features.json) need
 # only node and always run. All steps share one engine
-# VM, so they run in three waves (timeouts under load otherwise): typecheck + phi-floor + server 1-2,
-# then server 3-4 + package tests once wave 1 is done, then the web shards once every other step is
+# VM, so they are staggered (timeouts under load otherwise): typecheck + phi-floor + server 1-2 first;
+# the package tests start when typecheck ends, server 3 and 4 when server 1 and 2 end, so at most two
+# server shards plus typecheck or the package tests run at once. The web shards start once every other step is
 # done, so the browser shards never share the engine with a heavy step; the browser-heavy steps use one test worker each. Job bodies: exowatt/rr-ci.sh.
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
@@ -95,8 +96,8 @@ steps:
         --run='bash exowatt/rr-ci.sh test-server 2'
   - name: test-server-3
     image: bash
-    # Wave 2: after wave 1, and even if a server shard failed, so every shard still runs.
-    depends_on: [typecheck, test-server-1, test-server-2]
+    # Takes the slot of the server shard it waits for, even if that one failed, so every shard still runs.
+    depends_on: [typecheck, test-server-1]
     when:
       - status: [success, failure]
     environment:
@@ -110,8 +111,8 @@ steps:
         --run='bash exowatt/rr-ci.sh test-server 3'
   - name: test-server-4
     image: bash
-    # Wave 2: after wave 1, and even if a server shard failed, so every shard still runs.
-    depends_on: [typecheck, test-server-1, test-server-2]
+    # Takes the slot of the server shard it waits for, even if that one failed, so every shard still runs.
+    depends_on: [typecheck, test-server-2]
     when:
       - status: [success, failure]
     environment:
@@ -125,8 +126,8 @@ steps:
         --run='bash exowatt/rr-ci.sh test-server 4'
   - name: test
     image: bash
-    # Wave 2: after wave 1, and even if a server shard failed, so every shard still runs.
-    depends_on: [typecheck, test-server-1, test-server-2]
+    # As soon as typecheck is done, and even if it failed, so every package is still tested.
+    depends_on: [typecheck]
     when:
       - status: [success, failure]
     environment:
@@ -140,7 +141,7 @@ steps:
         --run='bash exowatt/rr-ci.sh test'
   - name: test-web-1
     image: bash
-    # Wave 3: after ALL of waves 1 and 2, and even if one of them failed, so every shard still
+    # Last: after ALL the other steps, and even if one of them failed, so every shard still
     # runs but never alongside typecheck, phi-floor, a server shard or the package tests.
     depends_on: [phi-floor, test-server-1, test-server-2, test-server-3, test-server-4, test]
     when:
@@ -156,7 +157,7 @@ steps:
         --run='bash exowatt/rr-ci.sh test-web 1'
   - name: test-web-2
     image: bash
-    # Wave 3: after ALL of waves 1 and 2, and even if one of them failed, so every shard still
+    # Last: after ALL the other steps, and even if one of them failed, so every shard still
     # runs but never alongside typecheck, phi-floor, a server shard or the package tests.
     depends_on: [phi-floor, test-server-1, test-server-2, test-server-3, test-server-4, test]
     when:
@@ -172,7 +173,7 @@ steps:
         --run='bash exowatt/rr-ci.sh test-web 2'
   - name: test-web-3
     image: bash
-    # Wave 3: after ALL of waves 1 and 2, and even if one of them failed, so every shard still
+    # Last: after ALL the other steps, and even if one of them failed, so every shard still
     # runs but never alongside typecheck, phi-floor, a server shard or the package tests.
     depends_on: [phi-floor, test-server-1, test-server-2, test-server-3, test-server-4, test]
     when:
