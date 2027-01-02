@@ -49,7 +49,11 @@ vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => (
   runAttachmentUploadCycle,
 }));
 
-it("uploads a picked attachment once, after its environment has reconnected", async () => {
+// Loaded here, not in the first test: on a busy CI runner the cold load of this module graph alone
+// can outlast a test's timeout. The mocks above read their state lazily, so tests still set it first.
+const { restoreDraftAttachments } = await import("./composerAttachments.ts");
+
+it("uploads a picked attachment once, after its environment has reconnected", () => {
   const phase = Atom.make<"reconnecting" | "connected">("reconnecting").pipe(Atom.keepAlive);
   const serverConfig = { environment: { capabilities: {} } };
   const config = Atom.make<typeof serverConfig | null>(serverConfig).pipe(Atom.keepAlive);
@@ -60,7 +64,6 @@ it("uploads a picked attachment once, after its environment has reconnected", as
   runAttachmentUploadCycle.mockReturnValue(
     Effect.succeed({ status: "uploaded", attachmentId: "uploaded" }),
   );
-  const { restoreDraftAttachments } = await import("./composerAttachments.ts");
 
   // Android drops the socket while a system picker covers the app; the pick lands before it is back.
   restoreDraftAttachments("draft", EnvironmentId.make("env"), [
